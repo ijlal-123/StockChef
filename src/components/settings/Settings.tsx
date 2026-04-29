@@ -35,6 +35,10 @@ export function Settings() {
       ...prev,
       [name]: type === 'checkbox' ? (e.target as HTMLInputElement).checked : value
     }));
+
+    if (name === 'theme') {
+      dispatch({ type: 'SET_SETTINGS', payload: { theme: value as 'light' | 'dark' | 'auto' } });
+    }
   };
 
   const handleLogoChange = (logo: string | undefined) => {

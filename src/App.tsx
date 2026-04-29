@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppProvider, useApp } from './context/SupabaseAppContext';
 import { LoginPage } from './components/auth/LoginPage';
@@ -16,6 +16,24 @@ function AppContent() {
   const { user, loading } = useAuth();
   const { state } = useApp();
   const [currentView, setCurrentView] = useState('pos');
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
+
+    const applyTheme = () => {
+      const selectedTheme = state.settings.theme || 'light';
+      const activeTheme = selectedTheme === 'auto' && prefersDark.matches ? 'dark' : selectedTheme;
+
+      root.dataset.theme = activeTheme;
+      root.style.colorScheme = activeTheme;
+    };
+
+    applyTheme();
+    prefersDark.addEventListener('change', applyTheme);
+
+    return () => prefersDark.removeEventListener('change', applyTheme);
+  }, [state.settings.theme]);
 
   // Show loading spinner while auth is loading
   if (loading) {

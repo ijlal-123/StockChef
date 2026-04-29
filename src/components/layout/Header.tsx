@@ -16,6 +16,8 @@ export function Header({ currentView, onViewChange }: HeaderProps) {
   const { state, dispatch } = useApp();
   const { signOut } = useAuth();
   const [showMobileMenu, setShowMobileMenu] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [notificationsRead, setNotificationsRead] = useState(false);
 
   const toggleInterfaceMode = () => {
     const newMode = state.settings.interfaceMode === 'touch' ? 'traditional' : 'touch';
@@ -40,6 +42,31 @@ export function Header({ currentView, onViewChange }: HeaderProps) {
   };
 
   const cartItemCount = state.cart.reduce((sum, item) => sum + item.quantity, 0);
+  const lowStockProducts = state.products.filter(
+    product => product.trackInventory !== false && product.stock <= product.minStock
+  );
+  const notifications = [
+    ...lowStockProducts.slice(0, 5).map(product => ({
+      id: `low-stock-${product.id}`,
+      title: 'Low stock alert',
+      message: `${product.name} has ${product.stock} ${product.unit || 'items'} remaining.`,
+      tone: 'danger' as const,
+    })),
+    ...(state.salesTabs.length > 1
+      ? [{
+          id: 'open-sales-tabs',
+          title: 'Open sales tabs',
+          message: `${state.salesTabs.length} sales tabs are currently open.`,
+          tone: 'info' as const,
+        }]
+      : []),
+  ];
+  const hasUnreadNotifications = notifications.length > 0 && !notificationsRead;
+
+  const handleNotificationsClick = () => {
+    setShowNotifications(prev => !prev);
+    setNotificationsRead(true);
+  };
 
   // Role-based navigation with proper permissions
   const getNavigationItems = () => {
@@ -156,10 +183,58 @@ export function Header({ currentView, onViewChange }: HeaderProps) {
             )}
 
             {/* Notifications */}
-            <button className="p-2 rounded-xl text-gray-500 hover:text-gray-700 hover:bg-gray-50 transition-colors relative">
-              <Bell className="h-5 w-5" />
-              <span className="absolute -top-1 -right-1 h-3 w-3 bg-red-500 rounded-full"></span>
-            </button>
+            <div className="relative">
+              <button
+                onClick={handleNotificationsClick}
+                className={`p-2 rounded-xl transition-colors relative ${
+                  showNotifications
+                    ? 'text-blue-700 bg-blue-50'
+                    : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'
+                }`}
+                aria-label="Notifications"
+                aria-expanded={showNotifications}
+              >
+                <Bell className="h-5 w-5" />
+                {hasUnreadNotifications && (
+                  <span className="absolute -top-1 -right-1 h-3 w-3 bg-red-500 border-2 border-white rounded-full"></span>
+                )}
+              </button>
+
+              {showNotifications && (
+                <div className="absolute right-0 mt-3 w-80 max-w-[calc(100vw-2rem)] bg-white border border-gray-200 rounded-xl shadow-xl z-50 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-gray-100">
+                    <h2 className="text-sm font-semibold text-gray-900">Notifications</h2>
+                    <p className="text-xs text-gray-500">
+                      {notifications.length > 0 ? `${notifications.length} item${notifications.length === 1 ? '' : 's'} need attention` : 'Everything looks clear'}
+                    </p>
+                  </div>
+
+                  <div className="max-h-80 overflow-y-auto">
+                    {notifications.length > 0 ? (
+                      notifications.map(notification => (
+                        <div key={notification.id} className="px-4 py-3 border-b border-gray-100 last:border-b-0">
+                          <div className="flex items-start space-x-3">
+                            <span className={`mt-1 h-2 w-2 rounded-full flex-shrink-0 ${
+                              notification.tone === 'danger' ? 'bg-red-500' : 'bg-blue-500'
+                            }`}></span>
+                            <div>
+                              <p className="text-sm font-semibold text-gray-900">{notification.title}</p>
+                              <p className="text-xs text-gray-600 mt-1">{notification.message}</p>
+                            </div>
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="px-4 py-6 text-center">
+                        <Bell className="h-8 w-8 text-gray-300 mx-auto mb-2" />
+                        <p className="text-sm font-medium text-gray-700">No notifications</p>
+                        <p className="text-xs text-gray-500 mt-1">New alerts will appear here.</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
 
             {/* User Menu */}
             <div className="flex items-center space-x-3">
