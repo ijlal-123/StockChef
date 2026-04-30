@@ -8,6 +8,7 @@ import { TransactionsManager } from './components/transactions/TransactionsManag
 import { InventoryManager } from './components/inventory/InventoryManager';
 import { CustomerManager } from './components/customers/CustomerManager';
 import { ReportsManager } from './components/reports/ReportsManager';
+import { PredictionManager } from './components/predictions/PredictionManager';
 import { Settings } from './components/settings/Settings';
 import { DiscountManager } from './components/discounts/DiscountManager';
 import { UserManager } from './components/users/UserManager';
@@ -86,6 +87,13 @@ function AppContent() {
         // Only allow admin and manager to access reports
         if (userRole === 'admin' || userRole === 'manager') {
           return <ReportsManager />;
+        }
+        setCurrentView('pos');
+        return <POSTerminal />;
+      case 'predictions':
+        // Only allow admin and manager to access predictions
+        if (userRole === 'admin' || userRole === 'manager') {
+          return <PredictionManager />;
         }
         setCurrentView('pos');
         return <POSTerminal />;

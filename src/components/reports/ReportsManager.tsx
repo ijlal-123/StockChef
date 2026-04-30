@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { XAxis, YAxis, CartesianGrid, Tooltip, Legend, PieChart, Pie, Cell, LineChart, Line, ResponsiveContainer } from 'recharts';
 import { DollarSign, ShoppingCart, Users, TrendingUp, Download, BarChart3 } from 'lucide-react';
 import { useApp } from '../../context/SupabaseAppContext';
-import { format, subDays, startOfDay, endOfDay } from 'date-fns';
+import { differenceInCalendarDays, format, subDays, startOfDay, endOfDay } from 'date-fns';
 
 export function ReportsManager() {
   const { state } = useApp();
@@ -11,12 +11,17 @@ export function ReportsManager() {
   const [startDateInput, setStartDateInput] = useState('');
   const [endDateInput, setEndDateInput] = useState('');
 
-  const endDate = (dateRange === 'custom' && endDateInput && endDateInput.trim() !== '') ? new Date(endDateInput) : new Date();
-  const startDate = (dateRange === 'custom' && startDateInput && startDateInput.trim() !== '') ? new Date(startDateInput) : subDays(endDate, parseInt(dateRange) || 7);
+  const { validEndDate, validStartDate } = useMemo(() => {
+    const endDate = (dateRange === 'custom' && endDateInput && endDateInput.trim() !== '') ? new Date(endDateInput) : new Date();
+    const startDate = (dateRange === 'custom' && startDateInput && startDateInput.trim() !== '') ? new Date(startDateInput) : subDays(endDate, parseInt(dateRange) || 7);
+    const safeEndDate = isNaN(endDate.getTime()) ? new Date() : endDate;
+    const safeStartDate = isNaN(startDate.getTime()) ? subDays(safeEndDate, 7) : startDate;
 
-  // Validate dates
-  const validEndDate = isNaN(endDate.getTime()) ? new Date() : endDate;
-  const validStartDate = isNaN(startDate.getTime()) ? subDays(validEndDate, 7) : startDate;
+    return {
+      validEndDate: safeEndDate,
+      validStartDate: safeStartDate,
+    };
+  }, [dateRange, endDateInput, startDateInput]);
 
   const filteredSales = state.sales.filter(sale => {
     const saleDate = new Date(sale.timestamp);
@@ -90,6 +95,9 @@ export function ReportsManager() {
   const totalTransactions = filteredSales.length;
   const averageTransaction = totalTransactions > 0 ? totalRevenue / totalTransactions : 0;
   const totalDiscounts = filteredSales.reduce((sum, sale) => sum + sale.discountAmount, 0);
+  const reportPeriodDays = dateRange === 'custom'
+    ? Math.max(1, differenceInCalendarDays(validEndDate, validStartDate) + 1)
+    : parseInt(dateRange) || 7;
 
   // Customer Analytics
   const customerData = useMemo(() => {
@@ -205,6 +213,13 @@ export function ReportsManager() {
 
   const COLORS = ['#2563EB', '#059669', '#D97706', '#DC2626', '#7C3AED', '#EC4899'];
 
+  const escapeCsvValue = (value: string | number | boolean) => {
+    const stringValue = String(value);
+    return /[",\n\r]/.test(stringValue) ? `"${stringValue.replace(/"/g, '""')}"` : stringValue;
+  };
+
+  const buildCsvRow = (values: Array<string | number | boolean>) => values.map(escapeCsvValue).join(',');
+
   const exportReport = () => {
     let csvHeader = '';
     let csvData = '';
@@ -215,19 +230,54 @@ export function ReportsManager() {
       csvData = filteredSales.map(sale => {
         const customerName = sale.customerId ? state.customers.find(c => c.id === sale.customerId)?.name || 'Walk-in Customer' : 'Walk-in Customer';
         const itemCount = sale.items.length;
-        return `${format(new Date(sale.timestamp), 'yyyy-MM-dd HH:mm:ss')},${sale.invoiceNumber},${customerName},${itemCount},${sale.total.toFixed(2)},${sale.discountAmount.toFixed(2)},${sale.cashier}`;
+        return buildCsvRow([
+          format(new Date(sale.timestamp), 'yyyy-MM-dd HH:mm:ss'),
+          sale.invoiceNumber,
+          customerName,
+          itemCount,
+          sale.total.toFixed(2),
+          sale.discountAmount.toFixed(2),
+          sale.cashier,
+        ]);
       }).join('\n');
       fileName = `pos-sales-report-${format(new Date(), 'yyyy-MM-dd')}.csv`;
     } else if (reportType === 'customers') {
       csvHeader = 'Customer Name,Total Spent,Total Transactions,Total Items,Avg Transaction Value,Last Purchase\n';
       csvData = customerData.map(customer => {
-        return `${customer.name},${customer.totalSpent.toFixed(2)},${customer.totalTransactions},${customer.totalItems},${customer.avgTransactionValue.toFixed(2)},${format(customer.lastPurchase, 'yyyy-MM-dd HH:mm:ss')}`;
+        return buildCsvRow([
+          customer.name,
+          customer.totalSpent.toFixed(2),
+          customer.totalTransactions,
+          customer.totalItems,
+          customer.avgTransactionValue.toFixed(2),
+          format(customer.lastPurchase, 'yyyy-MM-dd HH:mm:ss'),
+        ]);
       }).join('\n');
       fileName = `pos-customers-report-${format(new Date(), 'yyyy-MM-dd')}.csv`;
     } else if (reportType === 'inventory') {
-      csvHeader = 'Product Name,SKU,Category,Current Stock,Min Stock,Stock Status,Cost Price,Selling Price,Stock Value,Potential Revenue,Sold Quantity,Revenue,Turnover Ratio,Profit Margin %,Active\n';
+      csvHeader = 'Product Name,SKU,Category,Current Stock,Min Stock,Stock Status,Cost Price,Selling Price,Stock Value,Potential Revenue,Sold Quantity,Revenue,Turnover Ratio,Profit Margin %,Active,Report Start Date,Report End Date,Report Period Days,Exported At\n';
       csvData = inventoryData.map(item => {
-        return `${item.name},${item.sku},${item.category},${item.currentStock},${item.minStock},${item.stockStatus},${item.costPrice.toFixed(2)},${item.sellingPrice.toFixed(2)},${item.stockValue.toFixed(2)},${item.potentialRevenue.toFixed(2)},${item.soldQuantity},${item.revenue.toFixed(2)},${item.turnoverRatio.toFixed(2)},${item.profitMargin.toFixed(2)},${item.active ? 'Yes' : 'No'}`;
+        return buildCsvRow([
+          item.name,
+          item.sku,
+          item.category,
+          item.currentStock,
+          item.minStock,
+          item.stockStatus,
+          item.costPrice.toFixed(2),
+          item.sellingPrice.toFixed(2),
+          item.stockValue.toFixed(2),
+          item.potentialRevenue.toFixed(2),
+          item.soldQuantity,
+          item.revenue.toFixed(2),
+          item.turnoverRatio.toFixed(2),
+          item.profitMargin.toFixed(2),
+          item.active ? 'Yes' : 'No',
+          format(validStartDate, 'yyyy-MM-dd'),
+          format(validEndDate, 'yyyy-MM-dd'),
+          reportPeriodDays,
+          format(new Date(), 'yyyy-MM-dd HH:mm:ss'),
+        ]);
       }).join('\n');
       fileName = `pos-inventory-report-${format(new Date(), 'yyyy-MM-dd')}.csv`;
     }
@@ -498,7 +548,7 @@ export function ReportsManager() {
                 <XAxis dataKey="date" stroke="#6b7280" fontSize={12} />
                 <YAxis stroke="#6b7280" fontSize={12} />
                 <Tooltip 
-                  formatter={(value: any, name: string) => [
+                  formatter={(value: unknown, name: string) => [
                     name === 'sales' ? `${state.settings.currency} ${Number(value).toFixed(2)}` : value,
                     name === 'sales' ? 'Sales' : 'Transactions'
                   ]}
@@ -555,7 +605,7 @@ export function ReportsManager() {
                   ))}
                 </Pie>
                 <Tooltip 
-                  formatter={(value: any) => [`${state.settings.currency} ${Number(value).toFixed(2)}`, 'Revenue']}
+                  formatter={(value: unknown) => [`${state.settings.currency} ${Number(value).toFixed(2)}`, 'Revenue']}
                   contentStyle={{
                     backgroundColor: 'white',
                     border: '1px solid #e5e7eb',
@@ -587,7 +637,7 @@ export function ReportsManager() {
                 <XAxis dataKey="name" stroke="#6b7280" fontSize={12} />
                 <YAxis stroke="#6b7280" fontSize={12} />
                 <Tooltip 
-                  formatter={(value: any, name: string) => [
+                  formatter={(value: unknown, name: string) => [
                     name === 'spending' ? `${state.settings.currency} ${Number(value).toFixed(2)}` : value,
                     name === 'spending' ? 'Total Spent' : 'Transactions'
                   ]}
@@ -643,7 +693,7 @@ export function ReportsManager() {
                   <Cell fill="#DC2626" />
                 </Pie>
                 <Tooltip 
-                  formatter={(value: any) => [value, 'Products']}
+                  formatter={(value: unknown) => [value, 'Products']}
                   contentStyle={{
                     backgroundColor: 'white',
                     border: '1px solid #e5e7eb',
@@ -683,7 +733,7 @@ export function ReportsManager() {
                   ))}
                 </Pie>
                 <Tooltip 
-                  formatter={(value: any) => [`${state.settings.currency} ${Number(value).toFixed(2)}`, 'Stock Value']}
+                  formatter={(value: unknown) => [`${state.settings.currency} ${Number(value).toFixed(2)}`, 'Stock Value']}
                   contentStyle={{
                     backgroundColor: 'white',
                     border: '1px solid #e5e7eb',

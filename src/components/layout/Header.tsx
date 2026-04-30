@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { 
   User, Settings, LogOut, ShoppingCart, Monitor, Smartphone, Bell, Menu, X, Percent,
-  Receipt, Package, Users, BarChart3
+  Receipt, Package, Users, BarChart3, TrendingUp
 } from 'lucide-react';
 import { useApp } from '../../context/SupabaseAppContext';
 import { useAuth } from '../../context/AuthContext';
@@ -99,6 +99,11 @@ export function Header({ currentView, onViewChange }: HeaderProps) {
     // Reports - Manager and Admin can access
     if (role === 'admin' || role === 'manager') {
       items.push({ id: 'reports', label: 'Reports', icon: BarChart3, color: 'text-red-600' });
+    }
+
+    // Predictions - Manager and Admin can access
+    if (role === 'admin' || role === 'manager') {
+      items.push({ id: 'predictions', label: 'Predictions', icon: TrendingUp, color: 'text-cyan-600' });
     }
 
     // Users - Admin only
