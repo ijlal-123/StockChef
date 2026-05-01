@@ -283,7 +283,9 @@ function CartItemCard({ item, index, onUpdateQuantity, onRemove, onApplyDiscount
             {item.product.name}
           </h4>
           <p className={`text-gray-600 ${isTouchMode ? 'text-sm' : 'text-xs'}`}>
-            {item.product.isWeightBased ? (
+            {item.isDeal ? (
+              <>Deal bundle</>
+            ) : item.product.isWeightBased ? (
               <>
                 {currency} {item.product.pricePerUnit?.toFixed(2)} per {item.product.unit}
                 {item.weight && <span className="ml-2">({item.weight} {item.product.unit})</span>}
@@ -296,6 +298,15 @@ function CartItemCard({ item, index, onUpdateQuantity, onRemove, onApplyDiscount
             <p className="text-green-600 text-xs font-medium">
               Discount: {item.discountType === 'percentage' ? `${item.discount}%` : `${currency} ${item.discount.toFixed(2)}`}
             </p>
+          )}
+          {item.isDeal && item.dealItems && (
+            <div className="mt-2 space-y-1">
+              {item.dealItems.map(component => (
+                <p key={component.productId} className="text-xs text-gray-500">
+                  {component.quantity * item.quantity} x {component.product.name}
+                </p>
+              ))}
+            </div>
           )}
         </div>
         <button

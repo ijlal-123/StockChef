@@ -259,6 +259,32 @@ export function CheckoutModal({ isOpen, onClose, onComplete }: CheckoutModalProp
     setIsProcessing(true);
     
     try {
+      for (const item of state.cart) {
+        if (item.isDeal) {
+          for (const component of item.dealItems || []) {
+            const product = state.products.find(p => p.id === component.productId);
+            if (product && product.trackInventory !== false) {
+              const requiredQuantity = component.quantity * item.quantity;
+              if (product.stock < requiredQuantity) {
+                swalConfig.error(`${product.name} does not have enough stock for ${item.product.name}.`);
+                setIsProcessing(false);
+                return;
+              }
+            }
+          }
+        } else {
+          const product = state.products.find(p => p.id === item.product.id);
+          if (product && product.trackInventory !== false) {
+            const requiredQuantity = item.weight || item.quantity;
+            if (product.stock < requiredQuantity) {
+              swalConfig.error(`${product.name} does not have enough stock.`);
+              setIsProcessing(false);
+              return;
+            }
+          }
+        }
+      }
+
       // Simulate payment processing
       await new Promise(resolve => setTimeout(resolve, 2000));
 
@@ -288,16 +314,44 @@ export function CheckoutModal({ isOpen, onClose, onComplete }: CheckoutModalProp
         freeGifts: freeGifts.length > 0 ? freeGifts : undefined,
       };
 
-      // Save sale to Supabase and update local state
-      const savedSale = await salesService.create(sale);
+      // Save sale to Supabase and update local state. If an older counter still races
+      // with an existing invoice, retry once using the refreshed local sale list.
+      let savedSale: Sale;
+      try {
+        savedSale = await salesService.create(sale);
+      } catch (error: any) {
+        if (error?.code !== '23505') {
+          throw error;
+        }
+
+        const fallbackNumber = `${state.settings.invoicePrefix}-${Date.now()}`;
+        const retrySale = {
+          ...sale,
+          invoiceNumber: fallbackNumber,
+          receiptNumber: fallbackNumber,
+        };
+        savedSale = await salesService.create(retrySale);
+      }
       dispatch({ type: 'ADD_SALE', payload: savedSale });
 
+      const stockDeductions = new Map<string, number>();
+      state.cart.forEach(item => {
+        if (item.isDeal) {
+          (item.dealItems || []).forEach(component => {
+            const requiredQuantity = component.quantity * item.quantity;
+            stockDeductions.set(component.productId, (stockDeductions.get(component.productId) || 0) + requiredQuantity);
+          });
+        } else {
+          const quantityToDeduct = item.weight || item.quantity;
+          stockDeductions.set(item.product.id, (stockDeductions.get(item.product.id) || 0) + quantityToDeduct);
+        }
+      });
+
       // Update inventory in Supabase and local state
-      for (const item of state.cart) {
+      for (const [productId, quantityToDeduct] of stockDeductions.entries()) {
         try {
-          const product = state.products.find(p => p.id === item.product.id);
-          if (product && product.trackInventory) { // Only update if inventory is tracked
-            const quantityToDeduct = item.weight || item.quantity;
+          const product = state.products.find(p => p.id === productId);
+          if (product && product.trackInventory !== false) { // Only update if inventory is tracked
             const updatedProduct = {
               ...product,
               stock: product.stock - quantityToDeduct,
@@ -307,7 +361,7 @@ export function CheckoutModal({ isOpen, onClose, onComplete }: CheckoutModalProp
             dispatch({ type: 'UPDATE_PRODUCT', payload: updatedProduct });
           }
         } catch (error) {
-          console.error(`Error updating inventory for product ${item.product.name}:`, error);
+          console.error(`Error updating inventory for product ${productId}:`, error);
           // Log the error but don't fail the entire transaction
         }
       }
@@ -429,11 +483,22 @@ export function CheckoutModal({ isOpen, onClose, onComplete }: CheckoutModalProp
                 
                 <div className="space-y-2 mb-4 max-h-32 overflow-y-auto">
                   {state.cart.map((item, index) => (
-                    <div key={index} className="flex justify-between text-sm">
-                      <span className="truncate flex-1 mr-2">
-                        {item.product.name} × {item.weight ? `${item.weight}${item.product.unit}` : item.quantity}
-                      </span>
-                      <span className="font-medium">{state.settings.currency} {item.subtotal.toFixed(2)}</span>
+                    <div key={index} className="text-sm">
+                      <div className="flex justify-between">
+                        <span className="truncate flex-1 mr-2">
+                          {item.product.name} x {item.weight ? `${item.weight}${item.product.unit}` : item.quantity}
+                        </span>
+                        <span className="font-medium">{state.settings.currency} {item.subtotal.toFixed(2)}</span>
+                      </div>
+                      {item.isDeal && item.dealItems && (
+                        <div className="ml-3 mt-1 space-y-0.5 text-xs text-gray-500">
+                          {item.dealItems.map(component => (
+                            <div key={component.productId}>
+                              {component.quantity * item.quantity} x {component.product.name}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                   {freeGifts.map((gift, index) => (

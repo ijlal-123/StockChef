@@ -3,7 +3,7 @@ import { ProductGrid } from './ProductGrid';
 import { Cart } from './Cart';
 import { CheckoutModal } from './CheckoutModal';
 import { SalesTabManager } from './SalesTabManager';
-import { Product, Sale } from '../../types';
+import { Deal, Product, Sale } from '../../types';
 import { useApp } from '../../context/SupabaseAppContext';
 import { useAuth } from '../../context/AuthContext';
 import { salesService } from '../../lib/services';
@@ -64,6 +64,67 @@ export function POSTerminal() {
         }
       });
     }
+  };
+
+  const addDealToCart = (deal: Deal) => {
+    const dealItems = deal.items.map(item => {
+      const product = state.products.find(p => p.id === item.productId);
+      return product ? { ...item, product } : null;
+    }).filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+    if (dealItems.length !== deal.items.length) {
+      swalConfig.error('This deal contains a product that is no longer available.');
+      return;
+    }
+
+    const existingItemIndex = state.cart.findIndex(item => item.isDeal && item.deal?.id === deal.id);
+    if (existingItemIndex >= 0) {
+      const existingItem = state.cart[existingItemIndex];
+      const newQuantity = existingItem.quantity + 1;
+      dispatch({
+        type: 'UPDATE_CART_ITEM',
+        payload: {
+          index: existingItemIndex,
+          item: {
+            ...existingItem,
+            quantity: newQuantity,
+            subtotal: (deal.price * newQuantity) - (existingItem.discount || 0),
+          }
+        }
+      });
+      return;
+    }
+
+    const dealProduct: Product = {
+      id: `deal-${deal.id}`,
+      name: deal.name,
+      sku: `DEAL-${deal.id.slice(0, 8)}`,
+      price: deal.price,
+      cost: 0,
+      stock: 0,
+      minStock: 0,
+      category: 'Deals',
+      description: deal.description,
+      taxable: true,
+      active: deal.active,
+      createdAt: deal.createdAt,
+      updatedAt: deal.updatedAt || deal.createdAt,
+      trackInventory: false,
+    };
+
+    dispatch({
+      type: 'ADD_TO_CART',
+      payload: {
+        product: dealProduct,
+        quantity: 1,
+        discount: 0,
+        discountType: 'percentage',
+        subtotal: deal.price,
+        isDeal: true,
+        deal,
+        dealItems,
+      }
+    });
   };
 
   const handleCheckout = () => {
@@ -144,7 +205,7 @@ export function POSTerminal() {
     <div className="flex h-full bg-gray-50">
       <SalesTabManager />
       <div className="flex flex-1 overflow-hidden">
-        <ProductGrid onAddToCart={addToCart} />
+        <ProductGrid onAddToCart={addToCart} onAddDealToCart={addDealToCart} />
         <Cart onCheckout={handleCheckout} onSaveDraft={saveDraft} />
         
         <CheckoutModal

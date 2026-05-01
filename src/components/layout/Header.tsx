@@ -93,7 +93,7 @@ export function Header({ currentView, onViewChange }: HeaderProps) {
 
     // Discounts - Manager and Admin can access
     if (role === 'admin' || role === 'manager') {
-      items.push({ id: 'discounts', label: 'Discounts', icon: Percent, color: 'text-pink-600' });
+      items.push({ id: 'discounts', label: 'Deals', icon: Percent, color: 'text-pink-600' });
     }
 
     // Reports - Manager and Admin can access

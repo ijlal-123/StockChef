@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useReducer, useEffect, useState } from 'react';
 import {
-  Product, Customer, Sale, User, Discount, CartItem, AppSettings, SalesTab, DiscountCondition, AppliedDiscount, CardDetails
+  Product, Customer, Sale, User, Discount, CartItem, AppSettings, SalesTab, DiscountCondition, AppliedDiscount, CardDetails, Deal
 } from '../types';
 import { useAuth } from './AuthContext';
 import {
@@ -8,6 +8,7 @@ import {
   customersService,
   salesService,
   discountsService,
+  dealsService,
   settingsService,
   usersService,
   salesTabsService
@@ -19,6 +20,7 @@ interface AppState {
   sales: Sale[];
   users: User[];
   discounts: Discount[];
+  deals: Deal[];
   cart: CartItem[];
   currentUser: User | null;
   settings: AppSettings;
@@ -57,6 +59,10 @@ type AppAction =
   | { type: 'ADD_DISCOUNT'; payload: Discount }
   | { type: 'UPDATE_DISCOUNT'; payload: Discount }
   | { type: 'DELETE_DISCOUNT'; payload: string }
+  | { type: 'SET_DEALS'; payload: Deal[] }
+  | { type: 'ADD_DEAL'; payload: Deal }
+  | { type: 'UPDATE_DEAL'; payload: Deal }
+  | { type: 'DELETE_DEAL'; payload: string }
   | { type: 'ADD_SALES_TAB'; payload: SalesTab }
   | { type: 'UPDATE_SALES_TAB'; payload: { id: string; updates: Partial<SalesTab> } }
   | { type: 'REMOVE_SALES_TAB'; payload: string }
@@ -69,6 +75,7 @@ const initialState: AppState = {
   sales: [],
   users: [],
   discounts: [],
+  deals: [],
   cart: [],
   currentUser: null,
   selectedCustomer: null,
@@ -78,7 +85,7 @@ const initialState: AppState = {
     storePhone: '+94 11 234 5678',
     storeEmail: 'info@nexterapos.lk',
     taxRate: 0,
-    currency: 'LKR',
+    currency: 'PKR',
     interfaceMode: 'touch',
     autoBackup: true,
     receiptPrinter: true,
@@ -186,6 +193,20 @@ function appReducer(state: AppState, action: AppAction): AppState {
         ...state,
         discounts: state.discounts.filter(d => d.id !== action.payload),
       };
+    case 'SET_DEALS':
+      return { ...state, deals: action.payload };
+    case 'ADD_DEAL':
+      return { ...state, deals: [...state.deals, action.payload] };
+    case 'UPDATE_DEAL':
+      return {
+        ...state,
+        deals: state.deals.map(d => d.id === action.payload.id ? action.payload : d),
+      };
+    case 'DELETE_DEAL':
+      return {
+        ...state,
+        deals: state.deals.filter(d => d.id !== action.payload),
+      };
     case 'ADD_SALES_TAB':
       return { 
         ...state, 
@@ -245,6 +266,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: 'SET_SALES', payload: [] });
       dispatch({ type: 'SET_USERS', payload: [] });
       dispatch({ type: 'SET_DISCOUNTS', payload: [] });
+      dispatch({ type: 'SET_DEALS', payload: [] });
       dispatch({ type: 'SET_SALES_TABS', payload: [] });
       dispatch({ type: 'CLEAR_CART' });
       dispatch({ type: 'SET_CURRENT_USER', payload: null });
@@ -268,6 +290,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         customers,
         sales,
         discounts,
+        deals,
         settings,
         users,
         salesTabs
@@ -276,6 +299,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         customersService.getAll(),
         salesService.getAll(),
         discountsService.getAll(),
+        dealsService.getAll(),
         settingsService.get(),
         usersService.getAll(),
         user ? salesTabsService.getByUserId(user.id) : Promise.resolve([])
@@ -285,6 +309,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: 'SET_CUSTOMERS', payload: customers });
       dispatch({ type: 'SET_SALES', payload: sales });
       dispatch({ type: 'SET_DISCOUNTS', payload: discounts });
+      dispatch({ type: 'SET_DEALS', payload: deals });
       dispatch({ type: 'SET_SETTINGS', payload: settings });
       dispatch({ type: 'SET_USERS', payload: users });
       dispatch({ type: 'SET_SALES_TABS', payload: salesTabs });
@@ -403,6 +428,17 @@ export function getNextInvoiceNumber(settings: AppSettings): string {
   return `${settings.invoicePrefix}-${nextCounter.toString().padStart(6, '0')}`;
 }
 
+function getHighestInvoiceCounter(sales: Sale[], prefix: string): number {
+  return sales.reduce((maxCounter, sale) => {
+    const invoiceNumber = sale.invoiceNumber || '';
+    if (!invoiceNumber.startsWith(`${prefix}-`)) return maxCounter;
+
+    const numberPart = invoiceNumber.slice(prefix.length + 1);
+    const invoiceCounter = parseInt(numberPart, 10);
+    return Number.isNaN(invoiceCounter) ? maxCounter : Math.max(maxCounter, invoiceCounter);
+  }, 0);
+}
+
 // Generate next invoice number and return data for updating settings
 export function generateNextInvoiceNumber(settings: AppSettings): { invoiceNumber: string; newCounter: number } {
   const newCounter = settings.invoiceCounter + 1;
@@ -415,7 +451,9 @@ export function useInvoiceGeneration() {
   const { state, dispatch } = useApp();
   
   return async () => {
-    const { invoiceNumber, newCounter } = generateNextInvoiceNumber(state.settings);
+    const highestExistingCounter = getHighestInvoiceCounter(state.sales, state.settings.invoicePrefix);
+    const newCounter = Math.max(state.settings.invoiceCounter, highestExistingCounter) + 1;
+    const invoiceNumber = `${state.settings.invoicePrefix}-${newCounter.toString().padStart(6, '0')}`;
     
     // Update settings in Supabase
     try {

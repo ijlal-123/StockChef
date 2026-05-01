@@ -1,13 +1,14 @@
 import { useState, useRef, useEffect } from 'react';
-import { Search, Plus, Package, Scale, X, ChevronLeft, ChevronRight } from 'lucide-react';
-import { Product } from '../../types';
+import { Search, Plus, Package, Scale, X, ChevronLeft, ChevronRight, Tags } from 'lucide-react';
+import { Deal, Product } from '../../types';
 import { useApp } from '../../context/SupabaseAppContext';
 
 interface ProductGridProps {
   onAddToCart: (product: Product, weight?: number) => void;
+  onAddDealToCart: (deal: Deal) => void;
 }
 
-export function ProductGrid({ onAddToCart }: ProductGridProps) {
+export function ProductGrid({ onAddToCart, onAddDealToCart }: ProductGridProps) {
   const { state } = useApp();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -17,6 +18,17 @@ export function ProductGrid({ onAddToCart }: ProductGridProps) {
   const [showLeftScroll, setShowLeftScroll] = useState(false);
   const [showRightScroll, setShowRightScroll] = useState(false);
 
+  const now = new Date();
+  const availableDeals = state.deals.filter(deal => {
+    if (!deal.active || now < deal.validFrom || now > deal.validTo) return false;
+    return deal.items.every(item => {
+      const product = state.products.find(p => p.id === item.productId);
+      if (!product || !product.active || product.isWeightBased) return false;
+      if (product.trackInventory === false) return true;
+      return product.stock >= item.quantity;
+    });
+  });
+
   const filteredProducts = state.products.filter(product => {
     const matchesSearch = product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
                          product.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -24,8 +36,14 @@ export function ProductGrid({ onAddToCart }: ProductGridProps) {
     const matchesCategory = selectedCategory === 'All' || product.category === selectedCategory;
     return matchesSearch && matchesCategory && product.active;
   });
+  const filteredDeals = availableDeals.filter(deal => {
+    const matchesSearch = deal.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                         deal.description.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesCategory = selectedCategory === 'All' || selectedCategory === 'Deals';
+    return matchesSearch && matchesCategory;
+  });
 
-  const categories = ['All', ...Array.from(new Set(state.products.map(p => p.category)))];
+  const categories = ['All', ...Array.from(new Set(['Deals', ...state.products.map(p => p.category)]))];
   const isTouchMode = state.settings.interfaceMode === 'touch';
 
   const checkScrollButtons = () => {
@@ -143,7 +161,7 @@ export function ProductGrid({ onAddToCart }: ProductGridProps) {
 
         {/* Product Grid */}
         <div className="flex-1 p-4 lg:p-6 overflow-auto">
-          {filteredProducts.length === 0 ? (
+          {filteredProducts.length === 0 && filteredDeals.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-64">
               <div className="bg-gray-100 p-6 rounded-3xl mb-4">
                 <Package className="h-16 w-16 text-gray-400" />
@@ -157,6 +175,16 @@ export function ProductGrid({ onAddToCart }: ProductGridProps) {
                 ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4' 
                 : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6'
             }`}>
+              {filteredDeals.map((deal) => (
+                <DealCard
+                  key={deal.id}
+                  deal={deal}
+                  onAddToCart={onAddDealToCart}
+                  isTouchMode={isTouchMode}
+                  currency={state.settings.currency}
+                  products={state.products}
+                />
+              ))}
               {filteredProducts.map((product) => (
                 <ProductCard
                   key={product.id}
@@ -346,6 +374,73 @@ function ProductCard({ product, onAddToCart, isTouchMode, currency }: ProductCar
         >
           {product.isWeightBased ? <Scale className={`${isTouchMode ? 'h-5 w-5' : 'h-4 w-4'}`} /> : <Plus className={`${isTouchMode ? 'h-5 w-5' : 'h-4 w-4'}`} />}
           <span>{isOutOfStock ? 'Out of Stock' : product.isWeightBased ? 'Enter Weight' : 'Add to Cart'}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+interface DealCardProps {
+  deal: Deal;
+  onAddToCart: (deal: Deal) => void;
+  isTouchMode: boolean;
+  currency: string;
+  products: Product[];
+}
+
+function DealCard({ deal, onAddToCart, isTouchMode, currency, products }: DealCardProps) {
+  const components = deal.items.map(item => {
+    const product = products.find(p => p.id === item.productId);
+    return product ? `${item.quantity} x ${product.name}` : `${item.quantity} x Unknown product`;
+  });
+
+  return (
+    <div
+      className={`card card-hover cursor-pointer transition-all duration-200 border-emerald-200 bg-emerald-50 ${
+        isTouchMode ? 'p-4' : 'p-3'
+      }`}
+      onClick={() => onAddToCart(deal)}
+    >
+      <div className="flex flex-col h-full">
+        <div className={`bg-emerald-100 rounded-2xl mb-4 flex items-center justify-center relative overflow-hidden ${
+          isTouchMode ? 'h-32' : 'h-24'
+        }`}>
+          <Tags className={`text-emerald-600 ${isTouchMode ? 'h-10 w-10' : 'h-8 w-8'}`} />
+          <div className="absolute top-2 left-2 bg-emerald-600 text-white text-xs font-semibold px-2 py-1 rounded-full">
+            Deal
+          </div>
+        </div>
+
+        <div className="flex-1 space-y-2">
+          <h3 className={`font-semibold text-gray-900 line-clamp-2 ${
+            isTouchMode ? 'text-base' : 'text-sm'
+          }`}>
+            {deal.name}
+          </h3>
+          <p className={`text-gray-600 line-clamp-2 ${isTouchMode ? 'text-sm' : 'text-xs'}`}>
+            {components.join(', ')}
+          </p>
+          <div className="flex items-center justify-between">
+            <span className={`font-bold text-emerald-700 ${isTouchMode ? 'text-lg' : 'text-base'}`}>
+              {currency} {deal.price.toFixed(2)}
+            </span>
+            <span className={`text-gray-500 ${isTouchMode ? 'text-sm' : 'text-xs'}`}>
+              {deal.items.length} products
+            </span>
+          </div>
+        </div>
+
+        <button
+          onClick={(event) => {
+            event.stopPropagation();
+            onAddToCart(deal);
+          }}
+          className={`btn btn-success w-full mt-4 flex items-center justify-center space-x-2 ${
+            isTouchMode ? 'btn-lg touch-friendly' : 'btn-md'
+          }`}
+        >
+          <Plus className={`${isTouchMode ? 'h-5 w-5' : 'h-4 w-4'}`} />
+          <span>Add Deal</span>
         </button>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import { Product, Customer, Sale, Discount, User, AppSettings, SalesTab, ProductBatch } from '../types'
+import { Product, Customer, Sale, Discount, User, AppSettings, SalesTab, ProductBatch, Deal, DealItem } from '../types'
 
 // Products Service
 export const productsService = {
@@ -180,6 +180,7 @@ export const productsService = {
       isWeightBased: data.is_weight_based ?? false,
       pricePerUnit: data.price_per_unit || undefined,
       unit: data.unit || undefined,
+      trackInventory: data.track_inventory ?? true,
       batches: data.product_batches?.map((batch: any) => ({
         id: batch.id,
         batchNumber: batch.batch_number,
@@ -511,6 +512,83 @@ export const discountsService = {
   }
 }
 
+const mapDeal = (deal: any): Deal => ({
+  id: deal.id,
+  name: deal.name,
+  description: deal.description || '',
+  price: deal.price || 0,
+  items: (deal.items as DealItem[]) || [],
+  validFrom: new Date(deal.valid_from),
+  validTo: new Date(deal.valid_to),
+  active: deal.active ?? true,
+  createdAt: new Date(deal.created_at),
+  updatedAt: deal.updated_at ? new Date(deal.updated_at) : undefined
+})
+
+// Deals Service
+export const dealsService = {
+  async getAll(): Promise<Deal[]> {
+    const { data, error } = await supabase
+      .from('deals')
+      .select('*')
+      .order('name')
+
+    if (error) throw error
+
+    return data.map(mapDeal)
+  },
+
+  async create(deal: Omit<Deal, 'id' | 'createdAt' | 'updatedAt'>): Promise<Deal> {
+    const { data, error } = await supabase
+      .from('deals')
+      .insert({
+        name: deal.name,
+        description: deal.description,
+        price: deal.price,
+        items: deal.items as any,
+        valid_from: deal.validFrom.toISOString(),
+        valid_to: deal.validTo.toISOString(),
+        active: deal.active
+      })
+      .select()
+      .single()
+
+    if (error) throw error
+
+    return mapDeal(data)
+  },
+
+  async update(id: string, deal: Partial<Deal>): Promise<Deal> {
+    const { data, error } = await supabase
+      .from('deals')
+      .update({
+        name: deal.name,
+        description: deal.description,
+        price: deal.price,
+        items: deal.items as any,
+        valid_from: deal.validFrom?.toISOString(),
+        valid_to: deal.validTo?.toISOString(),
+        active: deal.active
+      })
+      .eq('id', id)
+      .select()
+      .single()
+
+    if (error) throw error
+
+    return mapDeal(data)
+  },
+
+  async delete(id: string): Promise<void> {
+    const { error } = await supabase
+      .from('deals')
+      .delete()
+      .eq('id', id)
+
+    if (error) throw error
+  }
+}
+
 // Settings Service
 export const settingsService = {
   async get(): Promise<AppSettings> {
@@ -529,7 +607,7 @@ export const settingsService = {
       storeEmail: data.store_email || '',
       storeLogo: data.store_logo || undefined,
       taxRate: data.tax_rate || 0,
-      currency: data.currency || 'LKR',
+      currency: data.currency || 'PKR',
       interfaceMode: data.interface_mode as any || 'touch',
       autoBackup: data.auto_backup ?? true,
       receiptPrinter: data.receipt_printer ?? true,
@@ -549,24 +627,25 @@ export const settingsService = {
 
     if (fetchError) throw fetchError
 
+    const updateData: any = {};
+    if (settings.storeName !== undefined) updateData.store_name = settings.storeName;
+    if (settings.storeAddress !== undefined) updateData.store_address = settings.storeAddress;
+    if (settings.storePhone !== undefined) updateData.store_phone = settings.storePhone;
+    if (settings.storeEmail !== undefined) updateData.store_email = settings.storeEmail;
+    if (settings.storeLogo !== undefined) updateData.store_logo = settings.storeLogo;
+    if (settings.taxRate !== undefined) updateData.tax_rate = settings.taxRate;
+    if (settings.currency !== undefined) updateData.currency = settings.currency;
+    if (settings.interfaceMode !== undefined) updateData.interface_mode = settings.interfaceMode;
+    if (settings.autoBackup !== undefined) updateData.auto_backup = settings.autoBackup;
+    if (settings.receiptPrinter !== undefined) updateData.receipt_printer = settings.receiptPrinter;
+    if (settings.theme !== undefined) updateData.theme = settings.theme;
+    if (settings.invoicePrefix !== undefined) updateData.invoice_prefix = settings.invoicePrefix;
+    if (settings.invoiceCounter !== undefined) updateData.invoice_counter = settings.invoiceCounter;
+
     // Update the existing record by ID
     const { data, error } = await supabase
       .from('app_settings')
-      .update({
-        store_name: settings.storeName,
-        store_address: settings.storeAddress,
-        store_phone: settings.storePhone,
-        store_email: settings.storeEmail,
-        store_logo: settings.storeLogo,
-        tax_rate: settings.taxRate,
-        currency: settings.currency,
-        interface_mode: settings.interfaceMode,
-        auto_backup: settings.autoBackup,
-        receipt_printer: settings.receiptPrinter,
-        theme: settings.theme,
-        invoice_prefix: settings.invoicePrefix,
-        invoice_counter: settings.invoiceCounter
-      })
+      .update(updateData)
       .eq('id', existingData.id)
       .select()
       .single()
@@ -580,7 +659,7 @@ export const settingsService = {
       storeEmail: data.store_email || '',
       storeLogo: data.store_logo || undefined,
       taxRate: data.tax_rate || 0,
-      currency: data.currency || 'LKR',
+      currency: data.currency || 'PKR',
       interfaceMode: data.interface_mode as any || 'touch',
       autoBackup: data.auto_backup ?? true,
       receiptPrinter: data.receipt_printer ?? true,

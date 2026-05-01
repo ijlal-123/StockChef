@@ -105,6 +105,15 @@ export function ReceiptPrint({ sale, onClose }: ReceiptPrintProps) {
                     </span>
                   )}
                 </div>
+                {item.isDeal && item.dealItems && (
+                  <div className="text-xs text-gray-600 ml-4 mt-1 space-y-0.5">
+                    {item.dealItems.map(component => (
+                      <div key={component.productId}>
+                        {component.quantity * item.quantity} x {component.product.name}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
             

@@ -15,6 +15,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 -- DROP TABLE IF EXISTS sales_tabs CASCADE;
 -- DROP TABLE IF EXISTS product_batches CASCADE;
 -- DROP TABLE IF EXISTS sales CASCADE;
+-- DROP TABLE IF EXISTS deals CASCADE;
 -- DROP TABLE IF EXISTS discounts CASCADE;
 -- DROP TABLE IF EXISTS users CASCADE;
 -- DROP TABLE IF EXISTS products CASCADE;
@@ -36,7 +37,7 @@ CREATE TABLE IF NOT EXISTS app_settings (
     store_email TEXT,
     store_logo TEXT,
     tax_rate DECIMAL(5,4) DEFAULT 0.0000,
-    currency TEXT DEFAULT 'USD',
+    currency TEXT DEFAULT 'PKR',
     interface_mode TEXT DEFAULT 'touch' CHECK (interface_mode IN ('touch', 'traditional')),
     auto_backup BOOLEAN DEFAULT true,
     receipt_printer BOOLEAN DEFAULT false,
@@ -160,6 +161,24 @@ CREATE TABLE IF NOT EXISTS discounts (
     )
 );
 
+-- Deals Table
+CREATE TABLE IF NOT EXISTS deals (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name TEXT NOT NULL,
+    description TEXT,
+    price DECIMAL(10,2) NOT NULL,
+    items JSONB NOT NULL DEFAULT '[]'::jsonb,
+    valid_from TIMESTAMP WITH TIME ZONE NOT NULL,
+    valid_to TIMESTAMP WITH TIME ZONE NOT NULL,
+    active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+
+    CONSTRAINT deals_price_positive CHECK (price > 0),
+    CONSTRAINT deals_valid_date_range CHECK (valid_to > valid_from),
+    CONSTRAINT deals_items_not_empty CHECK (jsonb_array_length(items) > 0)
+);
+
 -- Users Table (extends Supabase auth.users)
 CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -252,6 +271,10 @@ CREATE INDEX IF NOT EXISTS idx_discounts_active ON discounts(active);
 CREATE INDEX IF NOT EXISTS idx_discounts_validity ON discounts(valid_from, valid_to) WHERE active = true;
 CREATE INDEX IF NOT EXISTS idx_discounts_type ON discounts(type);
 
+-- Deals indexes
+CREATE INDEX IF NOT EXISTS idx_deals_active ON deals(active);
+CREATE INDEX IF NOT EXISTS idx_deals_validity ON deals(valid_from, valid_to) WHERE active = true;
+
 -- Users indexes
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
@@ -282,6 +305,7 @@ CREATE TRIGGER update_suppliers_updated_at BEFORE UPDATE ON suppliers FOR EACH R
 CREATE TRIGGER update_products_updated_at BEFORE UPDATE ON products FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 CREATE TRIGGER update_product_batches_updated_at BEFORE UPDATE ON product_batches FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 CREATE TRIGGER update_discounts_updated_at BEFORE UPDATE ON discounts FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+CREATE TRIGGER update_deals_updated_at BEFORE UPDATE ON deals FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 CREATE TRIGGER update_users_updated_at BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 CREATE TRIGGER update_sales_updated_at BEFORE UPDATE ON sales FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 CREATE TRIGGER update_sales_tabs_updated_at BEFORE UPDATE ON sales_tabs FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
@@ -368,6 +392,7 @@ ALTER TABLE suppliers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE product_batches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE discounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE deals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sales ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sales_tabs ENABLE ROW LEVEL SECURITY;
@@ -419,6 +444,13 @@ CREATE POLICY "Discounts are viewable by authenticated users" ON discounts
     FOR SELECT USING (auth.role() = 'authenticated');
 
 CREATE POLICY "Discounts are editable by authenticated users" ON discounts
+    FOR ALL USING (auth.role() = 'authenticated');
+
+-- Deals policies (full access for authenticated users)
+CREATE POLICY "Deals are viewable by authenticated users" ON deals
+    FOR SELECT USING (auth.role() = 'authenticated');
+
+CREATE POLICY "Deals are editable by authenticated users" ON deals
     FOR ALL USING (auth.role() = 'authenticated');
 
 -- Users policies (publicly viewable, write enabled, only self and admin updates)
@@ -477,7 +509,7 @@ INSERT INTO app_settings (
     invoice_counter
 ) VALUES (
     'Nextera POS Store',
-    'USD',
+    'PKR',
     0.0875, -- 8.75% tax rate
     'touch',
     'light',
@@ -563,7 +595,7 @@ CREATE INDEX IF NOT EXISTS idx_customers_name_text ON customers(name text_patter
 DO $$
 BEGIN
     RAISE NOTICE '=== NEXTERA POS DATABASE SETUP COMPLETE ===';
-    RAISE NOTICE 'Tables created: app_settings, categories, customers, suppliers, products, product_batches, discounts, users, sales, sales_tabs';
+    RAISE NOTICE 'Tables created: app_settings, categories, customers, suppliers, products, product_batches, discounts, deals, users, sales, sales_tabs';
     RAISE NOTICE 'Indexes created: % performance optimization indexes', (
         SELECT COUNT(*) FROM pg_indexes WHERE schemaname = 'public'
     );

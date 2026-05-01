@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Save, Store, DollarSign, Printer, Users, Globe, FileText, Lock } from 'lucide-react';
 import { useApp, useInvoiceStats } from '../../context/SupabaseAppContext';
 import { useAuth } from '../../context/AuthContext';
@@ -24,6 +24,23 @@ export function Settings() {
     invoicePrefix: state.settings.invoicePrefix || 'INV',
     invoiceCounter: state.settings.invoiceCounter?.toString() || '1000',
   });
+
+  useEffect(() => {
+    setFormData({
+      storeName: state.settings.storeName,
+      storeAddress: state.settings.storeAddress,
+      storePhone: state.settings.storePhone || '',
+      storeEmail: state.settings.storeEmail || '',
+      storeLogo: state.settings.storeLogo,
+      taxRate: state.settings.taxRate.toString(),
+      currency: state.settings.currency,
+      receiptPrinter: state.settings.receiptPrinter,
+      autoBackup: state.settings.autoBackup,
+      theme: state.settings.theme || 'light',
+      invoicePrefix: state.settings.invoicePrefix || 'INV',
+      invoiceCounter: state.settings.invoiceCounter?.toString() || '1000',
+    });
+  }, [state.settings]);
 
   // Check if user has permission to change settings
   const canEditSettings = profile?.role === 'admin' || profile?.role === 'manager';
@@ -61,6 +78,7 @@ export function Settings() {
         ...formData,
         taxRate: parseFloat(formData.taxRate),
         invoiceCounter: parseInt(formData.invoiceCounter),
+        interfaceMode: state.settings.interfaceMode,
       };
       
       await settingsService.update(updatedSettings);
@@ -162,7 +180,7 @@ export function Settings() {
                       <option value="EUR">EUR - Euro</option>
                       <option value="GBP">GBP - British Pound</option>
                       <option value="CAD">CAD - Canadian Dollar</option>
-                      <option value="LKR">LKR - Sri Lankan Rupee</option>
+                      <option value="PKR">PKR - Pakistani Rupee</option>
                     </select>
                   </div>
                 </div>

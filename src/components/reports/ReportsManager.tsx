@@ -3,6 +3,26 @@ import { XAxis, YAxis, CartesianGrid, Tooltip, Legend, PieChart, Pie, Cell, Line
 import { DollarSign, ShoppingCart, Users, TrendingUp, Download, BarChart3 } from 'lucide-react';
 import { useApp } from '../../context/SupabaseAppContext';
 import { differenceInCalendarDays, format, subDays, startOfDay, endOfDay } from 'date-fns';
+import { CartItem, Product, Sale } from '../../types';
+
+function getItemProductQuantity(item: CartItem, productId: string): number {
+  if (item.isDeal && item.dealItems) {
+    return item.dealItems
+      .filter(component => component.productId === productId)
+      .reduce((sum, component) => sum + component.quantity * item.quantity, 0);
+  }
+
+  return item.product.id === productId ? item.quantity : 0;
+}
+
+function getSaleProductQuantity(sale: Sale, productId: string): number {
+  return sale.items.reduce((sum, item) => sum + getItemProductQuantity(item, productId), 0);
+}
+
+function getItemProductRevenue(item: CartItem, product: Product): number {
+  if (item.isDeal) return 0;
+  return item.product.id === product.id ? item.subtotal : 0;
+}
 
 export function ReportsManager() {
   const { state } = useApp();
@@ -55,6 +75,21 @@ export function ReportsManager() {
     
     filteredSales.forEach(sale => {
       sale.items.forEach(item => {
+        if (item.isDeal && item.dealItems) {
+          item.dealItems.forEach(component => {
+            const productId = component.productId;
+            if (!productSales[productId]) {
+              productSales[productId] = {
+                name: component.product.name,
+                quantity: 0,
+                revenue: 0,
+              };
+            }
+            productSales[productId].quantity += component.quantity * item.quantity;
+          });
+          return;
+        }
+
         const productId = item.product.id;
         if (!productSales[productId]) {
           productSales[productId] = {
@@ -140,7 +175,12 @@ export function ReportsManager() {
       if (customerStats[customerId]) {
         customerStats[customerId].totalSpent += sale.total;
         customerStats[customerId].totalTransactions += 1;
-        customerStats[customerId].totalItems += sale.items.reduce((sum, item) => sum + item.quantity, 0);
+        customerStats[customerId].totalItems += sale.items.reduce((sum, item) => {
+          if (item.isDeal && item.dealItems) {
+            return sum + item.dealItems.reduce((dealSum, component) => dealSum + component.quantity * item.quantity, 0);
+          }
+          return sum + item.quantity;
+        }, 0);
         customerStats[customerId].lastPurchase = new Date(sale.timestamp);
       }
     });
@@ -159,15 +199,11 @@ export function ReportsManager() {
   const inventoryData = useMemo(() => {
     const inventoryStats = state.products.map(product => {
       const soldQuantity = filteredSales.reduce((sum, sale) => {
-        return sum + sale.items
-          .filter(item => item.product.id === product.id)
-          .reduce((itemSum, item) => itemSum + item.quantity, 0);
+        return sum + getSaleProductQuantity(sale, product.id);
       }, 0);
 
       const revenue = filteredSales.reduce((sum, sale) => {
-        return sum + sale.items
-          .filter(item => item.product.id === product.id)
-          .reduce((itemSum, item) => itemSum + item.subtotal, 0);
+        return sum + sale.items.reduce((itemSum, item) => itemSum + getItemProductRevenue(item, product), 0);
       }, 0);
 
       const stockValue = product.stock * (product.cost || 0);

@@ -192,6 +192,45 @@ export interface Database {
         }
         Relationships: []
       }
+      deals: {
+        Row: {
+          active: boolean | null
+          created_at: string | null
+          description: string | null
+          id: string
+          items: Json
+          name: string
+          price: number
+          updated_at: string | null
+          valid_from: string
+          valid_to: string
+        }
+        Insert: {
+          active?: boolean | null
+          created_at?: string | null
+          description?: string | null
+          id?: string
+          items?: Json
+          name: string
+          price: number
+          updated_at?: string | null
+          valid_from: string
+          valid_to: string
+        }
+        Update: {
+          active?: boolean | null
+          created_at?: string | null
+          description?: string | null
+          id?: string
+          items?: Json
+          name?: string
+          price?: number
+          updated_at?: string | null
+          valid_from?: string
+          valid_to?: string
+        }
+        Relationships: []
+      }
       product_batches: {
         Row: {
           batch_number: string

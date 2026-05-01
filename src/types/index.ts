@@ -32,6 +32,28 @@ export interface ProductBatch {
   supplierInfo?: string;
 }
 
+export interface DealItem {
+  productId: string;
+  quantity: number;
+}
+
+export interface DealComponent extends DealItem {
+  product: Product;
+}
+
+export interface Deal {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  items: DealItem[];
+  validFrom: Date;
+  validTo: Date;
+  active: boolean;
+  createdAt: Date;
+  updatedAt?: Date;
+}
+
 export interface Customer {
   id: string;
   name: string;
@@ -65,6 +87,9 @@ export interface CartItem {
   discountType: 'percentage' | 'fixed';
   subtotal: number;
   batchId?: string; // For batch tracking
+  isDeal?: boolean;
+  deal?: Deal;
+  dealItems?: DealComponent[];
 }
 
 export interface Discount {

@@ -442,7 +442,7 @@ function TransactionDetailModal({ transaction, onClose }: TransactionDetailModal
             <h3 className="text-lg font-semibold text-gray-900 mb-4">Items</h3>
             <div className="space-y-3">
               {transaction.items.map((item, index) => (
-                <div key={index} className="flex justify-between items-center p-3 bg-gray-50 rounded-xl">
+                <div key={index} className="flex justify-between items-start p-3 bg-gray-50 rounded-xl">
                   <div>
                     <p className="font-medium text-gray-900">{item.product.name}</p>
                     <p className="text-sm text-gray-600">
@@ -454,6 +454,15 @@ function TransactionDetailModal({ transaction, onClose }: TransactionDetailModal
                         item.weight ? `${item.weight}${item.product.unit}` : item.quantity
                       }
                     </p>
+                    {item.isDeal && item.dealItems && (
+                      <div className="mt-2 space-y-1">
+                        {item.dealItems.map(component => (
+                          <p key={component.productId} className="text-xs text-gray-500">
+                            {component.quantity * item.quantity} x {component.product.name}
+                          </p>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <p className="font-semibold text-gray-900">
                     {state.settings.currency} {item.subtotal.toFixed(2)}
