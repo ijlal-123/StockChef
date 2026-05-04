@@ -1,13 +1,15 @@
-import { ChangeEvent, DragEvent, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, DragEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
   CheckCircle2,
   Clock,
+  Database,
   DollarSign,
   FileText,
   PackageCheck,
   RefreshCw,
+  Trash2,
   TrendingUp,
   Upload,
 } from 'lucide-react';
@@ -24,218 +26,53 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { format } from 'date-fns';
 import { useApp } from '../../context/SupabaseAppContext';
-
-type RiskLabel = 'Critical' | 'Watch' | 'Stable';
-type ConfidenceLabel = 'High' | 'Medium' | 'Low';
-
-interface InventoryReportItem {
-  productName: string;
-  sku: string;
-  category: string;
-  currentStock: number;
-  minStock: number;
-  soldQuantity: number;
-  revenue: number;
-  turnoverRatio: number;
-  profitMargin: number;
-  active: boolean;
-  reportPeriodDays?: number;
-}
-
-interface ParsedInventoryReport {
-  fileName: string;
-  items: InventoryReportItem[];
-  detectedPeriodDays?: number;
-}
-
-interface PredictionResult extends InventoryReportItem {
-  dailyDemand: number;
-  forecastDemand: number;
-  projectedStock: number;
-  recommendedRestock: number;
-  stockoutDays: number | null;
-  estimatedRevenue: number;
-  risk: RiskLabel;
-  confidence: ConfidenceLabel;
-}
-
-const REQUIRED_COLUMNS = [
-  'Product Name',
-  'SKU',
-  'Category',
-  'Current Stock',
-  'Min Stock',
-  'Sold Quantity',
-  'Revenue',
-  'Turnover Ratio',
-  'Profit Margin %',
-  'Active',
-];
+import {
+  PredictionResult,
+  StoredDemandModel,
+  buildDemandTrainingDatasetRows,
+  buildTrainingRowsFromSales,
+  exportDemandTrainingDataset,
+  fallbackHeuristic,
+  loadStoredModel,
+  parseInventoryReport,
+  parseTrainingDatasetCsv,
+  predictDemand,
+  resetStoredModel,
+  trainDemandModel,
+} from '../../lib/xgboostDemandModel';
 
 const PERIOD_PRESETS = [7, 14, 30, 60, 90];
 const COLORS = ['#2563EB', '#059669', '#D97706', '#DC2626', '#7C3AED', '#EC4899'];
-const LOADING_STEPS = [
+const PREDICTION_STEPS = [
   'Reading inventory report',
-  'Validating report columns',
-  'Calculating demand velocity',
-  'Preparing prediction charts',
+  'Loading local XGBoost model',
+  'Preparing forecast features',
+  'Running on-device prediction',
+  'Calculating stock risk',
 ];
 
-function normalizeHeader(header: string) {
-  return header.trim().toLowerCase();
-}
-
-function parseNumber(value: string | undefined) {
-  if (!value) return 0;
-  const parsed = Number(value.replace(/[%\s,]/g, ''));
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function parseActive(value: string | undefined) {
-  return (value || '').trim().toLowerCase() !== 'no';
-}
-
-function parseCsv(text: string) {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = '';
-  let inQuotes = false;
-
-  for (let index = 0; index < text.length; index += 1) {
-    const character = text[index];
-    const nextCharacter = text[index + 1];
-
-    if (character === '"') {
-      if (inQuotes && nextCharacter === '"') {
-        field += '"';
-        index += 1;
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if (character === ',' && !inQuotes) {
-      row.push(field);
-      field = '';
-    } else if ((character === '\n' || character === '\r') && !inQuotes) {
-      if (character === '\r' && nextCharacter === '\n') {
-        index += 1;
-      }
-      row.push(field);
-      if (row.some(cell => cell.trim() !== '')) {
-        rows.push(row);
-      }
-      row = [];
-      field = '';
-    } else {
-      field += character;
-    }
-  }
-
-  row.push(field);
-  if (row.some(cell => cell.trim() !== '')) {
-    rows.push(row);
-  }
-
-  return rows;
-}
-
-function parseInventoryReport(text: string, fileName: string): ParsedInventoryReport {
-  const rows = parseCsv(text);
-  if (rows.length < 2) {
-    throw new Error('The report is empty. Export an inventory report from Reports & Analytics and try again.');
-  }
-
-  const headers = rows[0].map(header => header.trim());
-  const headerMap = new Map(headers.map((header, index) => [normalizeHeader(header), index]));
-  const missingColumns = REQUIRED_COLUMNS.filter(column => !headerMap.has(normalizeHeader(column)));
-
-  if (missingColumns.length > 0) {
-    throw new Error(`Missing required column${missingColumns.length > 1 ? 's' : ''}: ${missingColumns.join(', ')}`);
-  }
-
-  const getValue = (row: string[], column: string) => row[headerMap.get(normalizeHeader(column)) ?? -1]?.trim() || '';
-  const parsedItems = rows.slice(1).map(row => {
-    const reportPeriodDays = parseNumber(getValue(row, 'Report Period Days')) || undefined;
-
-    return {
-      productName: getValue(row, 'Product Name'),
-      sku: getValue(row, 'SKU'),
-      category: getValue(row, 'Category'),
-      currentStock: parseNumber(getValue(row, 'Current Stock')),
-      minStock: parseNumber(getValue(row, 'Min Stock')),
-      soldQuantity: parseNumber(getValue(row, 'Sold Quantity')),
-      revenue: parseNumber(getValue(row, 'Revenue')),
-      turnoverRatio: parseNumber(getValue(row, 'Turnover Ratio')),
-      profitMargin: parseNumber(getValue(row, 'Profit Margin %')),
-      active: parseActive(getValue(row, 'Active')),
-      reportPeriodDays,
-    };
-  }).filter(item => item.productName && item.sku);
-
-  if (parsedItems.length === 0) {
-    throw new Error('No inventory items were found in this report.');
-  }
-
-  const detectedPeriodDays = parsedItems.find(item => item.reportPeriodDays)?.reportPeriodDays;
-
-  return {
-    fileName,
-    items: parsedItems,
-    detectedPeriodDays,
-  };
-}
-
-function calculatePredictions(
-  items: InventoryReportItem[],
-  sourceReportPeriodDays: number,
-  forecastPeriodDays: number
-): PredictionResult[] {
-  return items.filter(item => item.active).map(item => {
-    const dailyDemand = sourceReportPeriodDays > 0 ? item.soldQuantity / sourceReportPeriodDays : 0;
-    const forecastDemand = Math.ceil(dailyDemand * forecastPeriodDays);
-    const projectedStock = item.currentStock - forecastDemand;
-    const recommendedRestock = Math.max(0, forecastDemand + item.minStock - item.currentStock);
-    const stockoutDays = dailyDemand > 0 ? item.currentStock / dailyDemand : null;
-    const averageSellingPrice = item.soldQuantity > 0 ? item.revenue / item.soldQuantity : 0;
-    const estimatedRevenue = forecastDemand * averageSellingPrice;
-    const risk: RiskLabel = projectedStock < 0 ? 'Critical' : projectedStock <= item.minStock ? 'Watch' : 'Stable';
-    const confidence: ConfidenceLabel = item.soldQuantity <= 0 || sourceReportPeriodDays < 7
-      ? 'Low'
-      : sourceReportPeriodDays >= 30 && item.turnoverRatio > 0
-        ? 'High'
-        : sourceReportPeriodDays >= 14
-          ? 'Medium'
-          : 'Low';
-
-    return {
-      ...item,
-      dailyDemand,
-      forecastDemand,
-      projectedStock,
-      recommendedRestock,
-      stockoutDays,
-      estimatedRevenue,
-      risk,
-      confidence,
-    };
-  }).sort((a, b) => {
-    const riskOrder: Record<RiskLabel, number> = { Critical: 0, Watch: 1, Stable: 2 };
-    return riskOrder[a.risk] - riskOrder[b.risk] || b.forecastDemand - a.forecastDemand;
-  });
-}
+type ParsedReport = ReturnType<typeof parseInventoryReport>;
 
 export function PredictionManager() {
   const { state } = useApp();
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const [parsedReport, setParsedReport] = useState<ParsedInventoryReport | null>(null);
+  const inventoryInputRef = useRef<HTMLInputElement | null>(null);
+  const trainingInputRef = useRef<HTMLInputElement | null>(null);
+  const [parsedReport, setParsedReport] = useState<ParsedReport | null>(null);
+  const [storedModel, setStoredModel] = useState<StoredDemandModel | null>(null);
+  const [predictions, setPredictions] = useState<PredictionResult[]>([]);
   const [sourcePeriodPreset, setSourcePeriodPreset] = useState('30');
   const [sourcePeriodCustom, setSourcePeriodCustom] = useState('30');
   const [forecastPeriodPreset, setForecastPeriodPreset] = useState('30');
   const [forecastPeriodCustom, setForecastPeriodCustom] = useState('30');
-  const [isDragging, setIsDragging] = useState(false);
-  const [isProcessing, setIsProcessing] = useState(false);
+  const [isDraggingInventory, setIsDraggingInventory] = useState(false);
+  const [isTraining, setIsTraining] = useState(false);
+  const [isPredicting, setIsPredicting] = useState(false);
   const [loadingStep, setLoadingStep] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [trainingMessage, setTrainingMessage] = useState<string | null>(null);
+  const [trainingWarnings, setTrainingWarnings] = useState<string[]>([]);
 
   const detectedPeriodDays = parsedReport?.detectedPeriodDays;
   const sourceReportPeriodDays = detectedPeriodDays || (
@@ -247,16 +84,74 @@ export function PredictionManager() {
     ? Math.max(1, parseInt(forecastPeriodCustom, 10) || 30)
     : parseInt(forecastPeriodPreset, 10);
 
-  const predictions = useMemo(() => {
-    if (!parsedReport) return [];
-    return calculatePredictions(parsedReport.items, sourceReportPeriodDays, forecastPeriodDays);
-  }, [forecastPeriodDays, parsedReport, sourceReportPeriodDays]);
+  useEffect(() => {
+    let active = true;
+    loadStoredModel()
+      .then(model => {
+        if (active) setStoredModel(model);
+      })
+      .catch(() => {
+        if (active) setStoredModel(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    const runPrediction = async () => {
+      if (!parsedReport) {
+        setPredictions([]);
+        return;
+      }
+
+      setError(null);
+      setIsPredicting(true);
+
+      try {
+        setLoadingStep(PREDICTION_STEPS[1]);
+        await wait(150);
+        setLoadingStep(PREDICTION_STEPS[2]);
+        await wait(150);
+        setLoadingStep(PREDICTION_STEPS[3]);
+        const nextPredictions = storedModel
+          ? await predictDemand(storedModel, parsedReport, forecastPeriodDays, sourceReportPeriodDays)
+          : fallbackHeuristic(parsedReport.items, sourceReportPeriodDays, forecastPeriodDays);
+        await wait(150);
+        setLoadingStep(PREDICTION_STEPS[4]);
+        await wait(150);
+        if (active) {
+          setPredictions(nextPredictions);
+        }
+      } catch (caughtError) {
+        if (active) {
+          setError(caughtError instanceof Error ? caughtError.message : 'The local model could not generate predictions.');
+          setPredictions(fallbackHeuristic(parsedReport.items, sourceReportPeriodDays, forecastPeriodDays));
+        }
+      } finally {
+        if (active) {
+          setIsPredicting(false);
+          setLoadingStep('');
+        }
+      }
+    };
+
+    void runPrediction();
+
+    return () => {
+      active = false;
+    };
+  }, [forecastPeriodDays, parsedReport, sourceReportPeriodDays, storedModel]);
 
   const summary = useMemo(() => ({
     totalForecastDemand: predictions.reduce((sum, item) => sum + item.forecastDemand, 0),
     itemsNeedingRestock: predictions.filter(item => item.recommendedRestock > 0).length,
     criticalRisks: predictions.filter(item => item.risk === 'Critical').length,
     estimatedRevenue: predictions.reduce((sum, item) => sum + item.estimatedRevenue, 0),
+    xgboostItems: predictions.filter(item => item.modelSource === 'xgboost').length,
   }), [predictions]);
 
   const topForecastItems = predictions
@@ -282,18 +177,77 @@ export function PredictionManager() {
     }, {} as Record<string, number>)
   ).map(([category, value]) => ({ name: category, value }));
 
-  const readFileText = (file: File) => new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Could not read this file. Please try exporting the report again.'));
-    reader.readAsText(file);
-  });
+  const trainFromRows = async (rows: ReturnType<typeof buildTrainingRowsFromSales>, sourceLabel: string) => {
+    setError(null);
+    setTrainingMessage(null);
+    setTrainingWarnings([]);
+    setIsTraining(true);
 
-  const wait = (duration: number) => new Promise(resolve => {
-    window.setTimeout(resolve, duration);
-  });
+    try {
+      const result = await trainDemandModel(rows);
+      if (!result.model) {
+        setTrainingWarnings(result.warnings);
+        setTrainingMessage(`More ${sourceLabel} data is needed before XGBoost can train a reliable model.`);
+        return;
+      }
 
-  const processFile = async (file: File) => {
+      setStoredModel(result.model);
+      setTrainingMessage(`XGBoost model trained from ${sourceLabel} and saved on this device.`);
+      setTrainingWarnings([]);
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : 'The XGBoost model could not be trained.');
+    } finally {
+      setIsTraining(false);
+    }
+  };
+
+  const handleTrainFromSales = () => {
+    const rows = buildTrainingRowsFromSales(state.sales);
+    void trainFromRows(rows, 'Nextera sales history');
+  };
+
+  const handleTrainingDatasetChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setError(null);
+    setTrainingMessage(null);
+    setTrainingWarnings([]);
+    setIsTraining(true);
+
+    try {
+      const rows = await parseTrainingDatasetCsv(file);
+      setIsTraining(false);
+      await trainFromRows(rows, file.name);
+    } catch (caughtError) {
+      setIsTraining(false);
+      setError(caughtError instanceof Error ? caughtError.message : 'The training dataset could not be processed.');
+    }
+  };
+
+  const handleResetModel = async () => {
+    await resetStoredModel();
+    setStoredModel(null);
+    setTrainingMessage('Local XGBoost model reset. You can train a fresh model whenever you are ready.');
+  };
+
+  const handleExportTrainingDataset = () => {
+    const rows = buildDemandTrainingDatasetRows(state.sales);
+    if (rows.length === 0) {
+      setTrainingMessage('No product-level sales rows are available to export yet.');
+      return;
+    }
+
+    const csv = exportDemandTrainingDataset(rows);
+    const dataUri = `data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`;
+    const linkElement = document.createElement('a');
+    linkElement.setAttribute('href', dataUri);
+    linkElement.setAttribute('download', `nextera-demand-training-dataset-${format(new Date(), 'yyyy-MM-dd')}.csv`);
+    linkElement.click();
+  };
+
+  const processInventoryFile = async (file: File) => {
     if (!file.name.toLowerCase().endsWith('.csv')) {
       setError('Please upload a CSV inventory report.');
       return;
@@ -301,71 +255,66 @@ export function PredictionManager() {
 
     setError(null);
     setParsedReport(null);
-    setIsProcessing(true);
+    setPredictions([]);
+    setIsPredicting(true);
 
     try {
-      setLoadingStep(LOADING_STEPS[0]);
-      const fileText = await readFileText(file);
-      await wait(350);
-
-      setLoadingStep(LOADING_STEPS[1]);
+      setLoadingStep(PREDICTION_STEPS[0]);
+      const fileText = await file.text();
+      await wait(250);
       const report = parseInventoryReport(fileText, file.name);
-      await wait(350);
-
-      setLoadingStep(LOADING_STEPS[2]);
-      await wait(350);
-
-      setLoadingStep(LOADING_STEPS[3]);
       setParsedReport(report);
-      await wait(350);
     } catch (caughtError) {
       setError(caughtError instanceof Error ? caughtError.message : 'The uploaded report could not be processed.');
-    } finally {
-      setIsProcessing(false);
+      setIsPredicting(false);
       setLoadingStep('');
     }
   };
 
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+  const handleInventoryFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
-      void processFile(file);
+      void processInventoryFile(file);
     }
     event.target.value = '';
   };
 
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+  const handleInventoryDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
-    setIsDragging(false);
+    setIsDraggingInventory(false);
     const file = event.dataTransfer.files?.[0];
     if (file) {
-      void processFile(file);
+      void processInventoryFile(file);
     }
   };
 
-  const riskBadgeClass = (risk: RiskLabel) => {
+  const riskBadgeClass = (risk: PredictionResult['risk']) => {
     if (risk === 'Critical') return 'badge-danger';
     if (risk === 'Watch') return 'badge-warning';
     return 'badge-success';
   };
 
-  const confidenceBadgeClass = (confidence: ConfidenceLabel) => {
+  const confidenceBadgeClass = (confidence: PredictionResult['confidence']) => {
     if (confidence === 'High') return 'badge-success';
     if (confidence === 'Medium') return 'badge-info';
     return 'badge-warning';
   };
+
+  const modelSourceBadgeClass = (source: PredictionResult['modelSource']) => (
+    source === 'xgboost' ? 'badge-purple' : 'badge-warning'
+  );
 
   return (
     <div className="p-4 lg:p-6 space-y-6 bg-gray-50 min-h-full overflow-y-auto">
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div>
           <h1 className="text-2xl lg:text-3xl font-bold text-gray-900">Demand Predictions</h1>
-          <p className="text-gray-600 mt-1">Upload an inventory report to forecast future demand and restock needs.</p>
+          <p className="text-gray-600 mt-1">Train XGBoost on-device, then upload inventory reports for current-stock forecasts.</p>
         </div>
 
         <button
           type="button"
-          onClick={() => inputRef.current?.click()}
+          onClick={() => inventoryInputRef.current?.click()}
           className="btn btn-primary btn-lg"
         >
           <Upload className="h-5 w-5" />
@@ -374,23 +323,106 @@ export function PredictionManager() {
       </div>
 
       <input
-        ref={inputRef}
+        ref={inventoryInputRef}
         type="file"
         accept=".csv,text/csv"
         className="hidden"
-        onChange={handleFileChange}
+        onChange={handleInventoryFileChange}
       />
+      <input
+        ref={trainingInputRef}
+        type="file"
+        accept=".csv,text/csv"
+        className="hidden"
+        onChange={handleTrainingDatasetChange}
+      />
+
+      <div className="card p-4 lg:p-6 space-y-5">
+        <div className="flex flex-col lg:flex-row justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-bold text-gray-900 flex items-center">
+              <Database className="h-5 w-5 mr-2 text-blue-600" />
+              Model Training
+            </h2>
+            <p className="text-sm text-gray-600 mt-1">Train once from sales history or a product-level Nextera training dataset. The model is stored locally on this device.</p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button type="button" onClick={handleTrainFromSales} disabled={isTraining} className="btn btn-primary btn-md">
+              <TrendingUp className="h-4 w-4" />
+              <span>{isTraining ? 'Training...' : 'Train / Refresh Model'}</span>
+            </button>
+            <button type="button" onClick={() => trainingInputRef.current?.click()} disabled={isTraining} className="btn btn-secondary btn-md">
+              <Upload className="h-4 w-4" />
+              <span>Train From Dataset</span>
+            </button>
+            <button type="button" onClick={handleExportTrainingDataset} className="btn btn-secondary btn-md">
+              <FileText className="h-4 w-4" />
+              <span>Export Dataset</span>
+            </button>
+            <button type="button" onClick={() => void handleResetModel()} disabled={!storedModel || isTraining} className="btn btn-danger btn-md">
+              <Trash2 className="h-4 w-4" />
+              <span>Reset</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="rounded-xl bg-gray-50 px-4 py-3">
+            <p className="text-xs font-medium text-gray-500">Status</p>
+            <p className="font-semibold text-gray-900">{storedModel ? 'Trained' : 'No model yet'}</p>
+          </div>
+          <div className="rounded-xl bg-gray-50 px-4 py-3">
+            <p className="text-xs font-medium text-gray-500">Training Rows</p>
+            <p className="font-semibold text-gray-900">{storedModel?.trainingSampleCount || 0}</p>
+          </div>
+          <div className="rounded-xl bg-gray-50 px-4 py-3">
+            <p className="text-xs font-medium text-gray-500">Products</p>
+            <p className="font-semibold text-gray-900">{storedModel?.productCount || 0}</p>
+          </div>
+          <div className="rounded-xl bg-gray-50 px-4 py-3">
+            <p className="text-xs font-medium text-gray-500">Trained At</p>
+            <p className="font-semibold text-gray-900">{storedModel ? format(new Date(storedModel.trainedAt), 'MMM dd, yyyy HH:mm') : 'Not trained'}</p>
+          </div>
+        </div>
+
+        {storedModel && (
+          <div className="flex items-center gap-2 rounded-xl bg-green-50 px-4 py-3 text-sm font-medium text-green-700">
+            <CheckCircle2 className="h-4 w-4" />
+            <span>Using local XGBoost model trained on {storedModel.salesDateRange.start} to {storedModel.salesDateRange.end}.</span>
+          </div>
+        )}
+
+        {!storedModel && (
+          <div className="rounded-xl bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
+            Train from current Nextera sales first. If there is not enough local history, upload a product-level training dataset with the exported Nextera format.
+          </div>
+        )}
+
+        {trainingMessage && (
+          <div className="rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-800">{trainingMessage}</div>
+        )}
+
+        {trainingWarnings.length > 0 && (
+          <div className="rounded-xl bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
+            <p className="font-semibold mb-1">More training data needed</p>
+            <ul className="list-disc list-inside space-y-1">
+              {trainingWarnings.map(warning => <li key={warning}>{warning}</li>)}
+            </ul>
+          </div>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)] gap-6">
         <div
           onDragOver={(event) => {
             event.preventDefault();
-            setIsDragging(true);
+            setIsDraggingInventory(true);
           }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
+          onDragLeave={() => setIsDraggingInventory(false)}
+          onDrop={handleInventoryDrop}
           className={`card p-6 border-2 border-dashed transition-all duration-200 ${
-            isDragging ? 'border-blue-500 bg-blue-50' : 'border-gray-200'
+            isDraggingInventory ? 'border-blue-500 bg-blue-50' : 'border-gray-200'
           }`}
         >
           <div className="flex flex-col items-center justify-center text-center min-h-64">
@@ -399,11 +431,11 @@ export function PredictionManager() {
             </div>
             <h2 className="text-xl font-bold text-gray-900">Drop inventory report here</h2>
             <p className="text-gray-600 mt-2 max-w-xl">
-              Use the Inventory Report CSV exported from Reports & Analytics. New exports include the report period automatically.
+              Use the Inventory Report CSV exported from Reports & Analytics. XGBoost uses it as current stock and recent report context.
             </p>
             <button
               type="button"
-              onClick={() => inputRef.current?.click()}
+              onClick={() => inventoryInputRef.current?.click()}
               className="btn btn-secondary btn-md mt-5"
             >
               <Upload className="h-4 w-4" />
@@ -448,7 +480,7 @@ export function PredictionManager() {
           </div>
 
           <div className="space-y-3">
-            <label className="block text-sm font-semibold text-gray-700">Source report period</label>
+            <label className="block text-sm font-semibold text-gray-700">Fallback source report period</label>
             {detectedPeriodDays ? (
               <div className="flex items-center gap-2 rounded-xl bg-green-50 px-4 py-3 text-sm font-medium text-green-700">
                 <CheckCircle2 className="h-4 w-4" />
@@ -476,7 +508,7 @@ export function PredictionManager() {
                   />
                 )}
                 <p className="text-xs text-gray-500">
-                  Legacy reports do not include their original date range, so this is used to calculate daily demand.
+                  Used only when the model is missing or a product is unseen by XGBoost.
                 </p>
               </>
             )}
@@ -484,27 +516,29 @@ export function PredictionManager() {
         </div>
       </div>
 
-      {isProcessing && (
+      {(isPredicting || isTraining) && (
         <div className="card p-6">
           <div className="flex items-center gap-4">
             <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600"></div>
             <div>
-              <p className="font-semibold text-gray-900">{loadingStep}</p>
-              <p className="text-sm text-gray-600">Preparing your demand forecast from the uploaded inventory data.</p>
+              <p className="font-semibold text-gray-900">{isTraining ? 'Training local XGBoost model' : loadingStep}</p>
+              <p className="text-sm text-gray-600">{isTraining ? 'Building demand features and fitting trees in the browser.' : 'Preparing your demand forecast on this device.'}</p>
             </div>
           </div>
-          <div className="mt-5 grid grid-cols-1 sm:grid-cols-4 gap-3">
-            {LOADING_STEPS.map(step => (
-              <div
-                key={step}
-                className={`rounded-xl px-3 py-2 text-xs font-medium ${
-                  step === loadingStep ? 'bg-blue-50 text-blue-700' : 'bg-gray-50 text-gray-500'
-                }`}
-              >
-                {step}
-              </div>
-            ))}
-          </div>
+          {!isTraining && (
+            <div className="mt-5 grid grid-cols-1 sm:grid-cols-5 gap-3">
+              {PREDICTION_STEPS.map(step => (
+                <div
+                  key={step}
+                  className={`rounded-xl px-3 py-2 text-xs font-medium ${
+                    step === loadingStep ? 'bg-blue-50 text-blue-700' : 'bg-gray-50 text-gray-500'
+                  }`}
+                >
+                  {step}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -513,22 +547,22 @@ export function PredictionManager() {
           <div className="flex items-start gap-3">
             <AlertTriangle className="h-5 w-5 text-red-600 mt-0.5" />
             <div>
-              <p className="font-semibold text-red-800">Report could not be processed</p>
+              <p className="font-semibold text-red-800">Action could not be completed</p>
               <p className="text-sm text-red-700 mt-1">{error}</p>
             </div>
           </div>
         </div>
       )}
 
-      {!parsedReport && !isProcessing && !error && (
+      {!parsedReport && !isPredicting && !error && (
         <div className="card p-6 text-center">
           <PackageCheck className="h-10 w-10 text-gray-300 mx-auto mb-3" />
           <p className="font-semibold text-gray-900">No prediction report loaded yet</p>
-          <p className="text-sm text-gray-600 mt-1">Upload an inventory CSV to see demand forecasts, stockout risk, and restock recommendations.</p>
+          <p className="text-sm text-gray-600 mt-1">Upload an inventory CSV to see XGBoost forecasts, stockout risk, and restock recommendations.</p>
         </div>
       )}
 
-      {parsedReport && predictions.length === 0 && (
+      {parsedReport && predictions.length === 0 && !isPredicting && (
         <div className="card p-6 text-center">
           <AlertTriangle className="h-10 w-10 text-yellow-500 mx-auto mb-3" />
           <p className="font-semibold text-gray-900">No active products found</p>
@@ -574,6 +608,7 @@ export function PredictionManager() {
                 <div>
                   <p className="text-green-100 text-sm font-medium">Forecast Revenue</p>
                   <p className="text-xl lg:text-2xl font-bold">{state.settings.currency} {summary.estimatedRevenue.toFixed(2)}</p>
+                  <p className="text-green-100 text-xs">{summary.xgboostItems} XGBoost item{summary.xgboostItems === 1 ? '' : 's'}</p>
                 </div>
                 <DollarSign className="h-7 w-7 lg:h-8 lg:w-8 text-green-100" />
               </div>
@@ -654,7 +689,7 @@ export function PredictionManager() {
                 Prediction Results
               </h3>
               <p className="text-sm text-gray-600 mt-1">
-                Forecasting {forecastPeriodDays} days from a {sourceReportPeriodDays}-day source report.
+                Forecasting {forecastPeriodDays} days with {storedModel ? 'local XGBoost and heuristic fallback' : 'heuristic fallback only'}.
               </p>
             </div>
             <div className="overflow-x-auto">
@@ -665,12 +700,13 @@ export function PredictionManager() {
                     <th className="table-header-cell">SKU</th>
                     <th className="table-header-cell">Category</th>
                     <th className="table-header-cell">Stock</th>
-                    <th className="table-header-cell">Forecast Demand</th>
+                    <th className="table-header-cell">Predicted Demand</th>
                     <th className="table-header-cell">Projected Stock</th>
                     <th className="table-header-cell">Restock</th>
                     <th className="table-header-cell">Stockout</th>
                     <th className="table-header-cell">Risk</th>
                     <th className="table-header-cell">Confidence</th>
+                    <th className="table-header-cell">Source</th>
                   </tr>
                 </thead>
                 <tbody className="bg-white divide-y divide-gray-200">
@@ -698,6 +734,11 @@ export function PredictionManager() {
                       <td className="table-cell">
                         <span className={`badge ${confidenceBadgeClass(item.confidence)}`}>{item.confidence}</span>
                       </td>
+                      <td className="table-cell">
+                        <span className={`badge ${modelSourceBadgeClass(item.modelSource)}`}>
+                          {item.modelSource === 'xgboost' ? 'XGBoost' : 'Fallback'}
+                        </span>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -708,4 +749,10 @@ export function PredictionManager() {
       )}
     </div>
   );
+}
+
+function wait(duration: number) {
+  return new Promise(resolve => {
+    window.setTimeout(resolve, duration);
+  });
 }
