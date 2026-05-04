@@ -114,6 +114,10 @@ export interface TrainDemandModelResult {
   warnings: string[];
 }
 
+export interface TrainDemandModelOptions {
+  persist?: boolean;
+}
+
 const DB_NAME = 'nextera-demand-model-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'models';
@@ -343,8 +347,7 @@ export function parseInventoryReport(text: string, fileName: string): ParsedInve
   };
 }
 
-export async function parseTrainingDatasetCsv(file: File): Promise<DemandTrainingRow[]> {
-  const text = await file.text();
+export function parseTrainingDatasetCsvText(text: string): DemandTrainingRow[] {
   const rows = parseCsv(text);
   if (rows.length < 2) {
     throw new Error('The training dataset is empty.');
@@ -392,6 +395,10 @@ export async function parseTrainingDatasetCsv(file: File): Promise<DemandTrainin
   }
 
   return trainingRows;
+}
+
+export async function parseTrainingDatasetCsv(file: File): Promise<DemandTrainingRow[]> {
+  return parseTrainingDatasetCsvText(await file.text());
 }
 
 function getCartItemTrainingRows(sale: Sale, item: CartItem): DemandTrainingRow[] {
@@ -609,7 +616,10 @@ function validateTrainingMatrix(matrix: TrainingMatrix) {
   return warnings;
 }
 
-export async function trainDemandModel(trainingRows: DemandTrainingRow[]): Promise<TrainDemandModelResult> {
+export async function trainDemandModel(
+  trainingRows: DemandTrainingRow[],
+  options: TrainDemandModelOptions = {}
+): Promise<TrainDemandModelResult> {
   const matrix = buildTrainingMatrix(trainingRows);
   const warnings = validateTrainingMatrix(matrix);
 
@@ -644,7 +654,9 @@ export async function trainDemandModel(trainingRows: DemandTrainingRow[]): Promi
       productCount: matrix.productCount,
       salesDateRange: matrix.salesDateRange,
     };
-    await saveStoredModel(storedModel);
+    if (options.persist !== false) {
+      await saveStoredModel(storedModel);
+    }
     return {
       model: storedModel,
       warnings: [],
