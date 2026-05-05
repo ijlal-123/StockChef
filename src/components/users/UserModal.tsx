@@ -139,9 +139,24 @@ export function UserModal({ isOpen, onClose, user }: UserModalProps) {
   };
 
   const rolePermissions = {
-    admin: ['Full system access', 'User management', 'Settings configuration', 'All reports'],
-    manager: ['Sales management', 'Inventory control', 'Customer management', 'Basic reports'],
-    cashier: ['POS operations', 'Basic sales', 'Customer lookup', 'Receipt printing']
+    admin: [
+      'Access every module, including POS, Sales, Inventory, Customers, Deals, Reports, Predictions, Settings, and Users',
+      'Create, edit, deactivate, and change roles for user accounts',
+      'Add, edit, and delete products, customers, deals, and store settings',
+      'View sales history, reports, demand predictions, and operational data'
+    ],
+    manager: [
+      'Access POS, Sales, Inventory, Customers, Deals, Reports, Predictions, and Settings',
+      'Add, edit, and delete products, customers, and deals',
+      'View sales history, reports, demand predictions, and operational data',
+      'Cannot manage user accounts or assign roles'
+    ],
+    cashier: [
+      'Access POS to create sales, apply item discounts, checkout orders, and print receipts',
+      'View Inventory products and stock levels without adding, editing, or deleting products',
+      'View Customers and customer details without adding, editing, or deleting customer records',
+      'Cannot access Sales history, Deals, Reports, Predictions, or Users; cannot save Settings changes'
+    ]
   };
 
   return (
