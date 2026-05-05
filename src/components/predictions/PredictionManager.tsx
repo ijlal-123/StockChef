@@ -29,6 +29,7 @@ import {
 import { format } from 'date-fns';
 import { useApp } from '../../context/SupabaseAppContext';
 import {
+  ParsedInventoryReport,
   PredictionResult,
   StoredDemandModel,
   buildDemandTrainingDatasetRows,
@@ -42,6 +43,11 @@ import {
   resetStoredModel,
   trainDemandModel,
 } from '../../lib/xgboostDemandModel';
+import {
+  isPredictionStateStale,
+  loadStoredPredictionState,
+  saveStoredPredictionState,
+} from '../../lib/predictionPersistence';
 
 const PERIOD_PRESETS = [7, 14, 30, 60, 90];
 const COLORS = ['#2563EB', '#059669', '#D97706', '#DC2626', '#7C3AED', '#EC4899'];
@@ -53,15 +59,15 @@ const PREDICTION_STEPS = [
   'Calculating stock risk',
 ];
 
-type ParsedReport = ReturnType<typeof parseInventoryReport>;
-
 export function PredictionManager() {
   const { state } = useApp();
   const inventoryInputRef = useRef<HTMLInputElement | null>(null);
   const trainingInputRef = useRef<HTMLInputElement | null>(null);
-  const [parsedReport, setParsedReport] = useState<ParsedReport | null>(null);
+  const [parsedReport, setParsedReport] = useState<ParsedInventoryReport | null>(null);
   const [storedModel, setStoredModel] = useState<StoredDemandModel | null>(null);
   const [predictions, setPredictions] = useState<PredictionResult[]>([]);
+  const [predictionGeneratedAt, setPredictionGeneratedAt] = useState<string | null>(null);
+  const [predictionSource, setPredictionSource] = useState<'upload' | 'pos_inventory'>('upload');
   const [sourcePeriodPreset, setSourcePeriodPreset] = useState('30');
   const [sourcePeriodCustom, setSourcePeriodCustom] = useState('30');
   const [forecastPeriodPreset, setForecastPeriodPreset] = useState('30');
@@ -83,6 +89,20 @@ export function PredictionManager() {
   const forecastPeriodDays = forecastPeriodPreset === 'custom'
     ? Math.max(1, parseInt(forecastPeriodCustom, 10) || 30)
     : parseInt(forecastPeriodPreset, 10);
+  const canReplaceInventoryReport = state.currentUser?.role === 'admin' || state.currentUser?.role === 'manager';
+  const persistedPredictionState = parsedReport && predictionGeneratedAt ? {
+    parsedReport,
+    predictions,
+    generatedAt: predictionGeneratedAt,
+    sourcePeriodPreset,
+    sourcePeriodCustom,
+    forecastPeriodPreset,
+    forecastPeriodCustom,
+    source: predictionSource,
+  } : null;
+  const isStoredPredictionStale = isPredictionStateStale(persistedPredictionState);
+  const hasSavedPredictions = Boolean(parsedReport && predictions.length > 0 && predictionGeneratedAt);
+  const settingsLocked = hasSavedPredictions && !isStoredPredictionStale;
 
   useEffect(() => {
     let active = true;
@@ -100,51 +120,18 @@ export function PredictionManager() {
   }, []);
 
   useEffect(() => {
-    let active = true;
+    const storedPrediction = loadStoredPredictionState();
+    if (!storedPrediction) return;
 
-    const runPrediction = async () => {
-      if (!parsedReport) {
-        setPredictions([]);
-        return;
-      }
-
-      setError(null);
-      setIsPredicting(true);
-
-      try {
-        setLoadingStep(PREDICTION_STEPS[1]);
-        await wait(150);
-        setLoadingStep(PREDICTION_STEPS[2]);
-        await wait(150);
-        setLoadingStep(PREDICTION_STEPS[3]);
-        const nextPredictions = storedModel
-          ? await predictDemand(storedModel, parsedReport, forecastPeriodDays, sourceReportPeriodDays)
-          : fallbackHeuristic(parsedReport.items, sourceReportPeriodDays, forecastPeriodDays);
-        await wait(150);
-        setLoadingStep(PREDICTION_STEPS[4]);
-        await wait(150);
-        if (active) {
-          setPredictions(nextPredictions);
-        }
-      } catch (caughtError) {
-        if (active) {
-          setError(caughtError instanceof Error ? caughtError.message : 'The local model could not generate predictions.');
-          setPredictions(fallbackHeuristic(parsedReport.items, sourceReportPeriodDays, forecastPeriodDays));
-        }
-      } finally {
-        if (active) {
-          setIsPredicting(false);
-          setLoadingStep('');
-        }
-      }
-    };
-
-    void runPrediction();
-
-    return () => {
-      active = false;
-    };
-  }, [forecastPeriodDays, parsedReport, sourceReportPeriodDays, storedModel]);
+    setParsedReport(storedPrediction.parsedReport);
+    setPredictions(storedPrediction.predictions);
+    setPredictionGeneratedAt(storedPrediction.generatedAt);
+    setSourcePeriodPreset(storedPrediction.sourcePeriodPreset);
+    setSourcePeriodCustom(storedPrediction.sourcePeriodCustom);
+    setForecastPeriodPreset(storedPrediction.forecastPeriodPreset);
+    setForecastPeriodCustom(storedPrediction.forecastPeriodCustom);
+    setPredictionSource(storedPrediction.source);
+  }, []);
 
   const summary = useMemo(() => ({
     totalForecastDemand: predictions.reduce((sum, item) => sum + item.forecastDemand, 0),
@@ -247,15 +234,118 @@ export function PredictionManager() {
     linkElement.click();
   };
 
+  const runPrediction = async (report: ParsedInventoryReport, source: 'upload' | 'pos_inventory') => {
+    setError(null);
+    setIsPredicting(true);
+    const effectiveSourceReportPeriodDays = report.detectedPeriodDays || sourceReportPeriodDays;
+
+    try {
+      setLoadingStep(PREDICTION_STEPS[1]);
+      await wait(150);
+      setLoadingStep(PREDICTION_STEPS[2]);
+      await wait(150);
+      setLoadingStep(PREDICTION_STEPS[3]);
+      const nextPredictions = storedModel
+        ? await predictDemand(storedModel, report, forecastPeriodDays, effectiveSourceReportPeriodDays)
+        : fallbackHeuristic(report.items, effectiveSourceReportPeriodDays, forecastPeriodDays);
+      await wait(150);
+      setLoadingStep(PREDICTION_STEPS[4]);
+      await wait(150);
+
+      const generatedAt = new Date().toISOString();
+      setParsedReport(report);
+      setPredictions(nextPredictions);
+      setPredictionGeneratedAt(generatedAt);
+      setPredictionSource(source);
+      saveStoredPredictionState({
+        parsedReport: report,
+        predictions: nextPredictions,
+        generatedAt,
+        sourcePeriodPreset,
+        sourcePeriodCustom,
+        forecastPeriodPreset,
+        forecastPeriodCustom,
+        source,
+      });
+    } catch (caughtError) {
+      const fallbackPredictions = fallbackHeuristic(report.items, effectiveSourceReportPeriodDays, forecastPeriodDays);
+      const generatedAt = new Date().toISOString();
+      setError(caughtError instanceof Error ? caughtError.message : 'The local model could not generate predictions.');
+      setParsedReport(report);
+      setPredictions(fallbackPredictions);
+      setPredictionGeneratedAt(generatedAt);
+      setPredictionSource(source);
+      saveStoredPredictionState({
+        parsedReport: report,
+        predictions: fallbackPredictions,
+        generatedAt,
+        sourcePeriodPreset,
+        sourcePeriodCustom,
+        forecastPeriodPreset,
+        forecastPeriodCustom,
+        source,
+      });
+    } finally {
+      setIsPredicting(false);
+      setLoadingStep('');
+    }
+  };
+
+  const buildReportFromCurrentInventory = (): ParsedInventoryReport => {
+    const reportPeriodDays = 30;
+    const end = new Date();
+    const start = new Date(end);
+    start.setDate(start.getDate() - reportPeriodDays);
+
+    return {
+      fileName: 'current-pos-inventory-context.csv',
+      detectedPeriodDays: reportPeriodDays,
+      items: state.products.map(product => {
+        const matchingItems = state.sales
+          .filter(sale => {
+            const saleDate = new Date(sale.timestamp);
+            return (sale.status === 'completed' || sale.status === 'credit') && saleDate >= start && saleDate <= end;
+          })
+          .flatMap(sale => sale.items.filter(item => item.product.id === product.id));
+        const soldQuantity = matchingItems.reduce((sum, item) => sum + item.quantity, 0);
+        const revenue = matchingItems.reduce((sum, item) => sum + item.subtotal, 0);
+        const sellingPrice = product.isWeightBased ? (product.pricePerUnit || product.price) : product.price;
+        const profitMargin = sellingPrice > 0 ? ((sellingPrice - (product.cost || 0)) / sellingPrice) * 100 : 0;
+
+        return {
+          productName: product.name,
+          sku: product.sku,
+          category: product.category,
+          currentStock: product.stock,
+          minStock: product.minStock,
+          soldQuantity,
+          revenue,
+          turnoverRatio: product.stock > 0 ? soldQuantity / product.stock : 0,
+          profitMargin,
+          active: product.active,
+          reportPeriodDays,
+        };
+      }),
+    };
+  };
+
+  const handleRefreshFromCurrentInventory = () => {
+    const report = buildReportFromCurrentInventory();
+    void runPrediction(report, 'pos_inventory');
+  };
+
   const processInventoryFile = async (file: File) => {
+    if (!canReplaceInventoryReport) {
+      setError('Only admins and managers can upload inventory reports.');
+      return;
+    }
+
     if (!file.name.toLowerCase().endsWith('.csv')) {
       setError('Please upload a CSV inventory report.');
       return;
     }
 
     setError(null);
-    setParsedReport(null);
-    setPredictions([]);
     setIsPredicting(true);
 
     try {
@@ -263,7 +353,7 @@ export function PredictionManager() {
       const fileText = await file.text();
       await wait(250);
       const report = parseInventoryReport(fileText, file.name);
-      setParsedReport(report);
+      await runPrediction(report, 'upload');
     } catch (caughtError) {
       setError(caughtError instanceof Error ? caughtError.message : 'The uploaded report could not be processed.');
       setIsPredicting(false);
@@ -315,6 +405,7 @@ export function PredictionManager() {
         <button
           type="button"
           onClick={() => inventoryInputRef.current?.click()}
+          disabled={!canReplaceInventoryReport}
           className="btn btn-primary btn-lg"
         >
           <Upload className="h-5 w-5" />
@@ -413,6 +504,50 @@ export function PredictionManager() {
         )}
       </div>
 
+      {parsedReport && predictionGeneratedAt && (
+        <div className={`card p-5 border ${isStoredPredictionStale ? 'border-yellow-200 bg-yellow-50' : 'border-green-200 bg-green-50'}`}>
+          <div className="flex flex-col lg:flex-row gap-4 lg:items-center lg:justify-between">
+            <div className="flex items-start gap-3">
+              {isStoredPredictionStale ? (
+                <AlertTriangle className="h-5 w-5 text-yellow-600 mt-0.5" />
+              ) : (
+                <CheckCircle2 className="h-5 w-5 text-green-600 mt-0.5" />
+              )}
+              <div>
+                <p className={`font-semibold ${isStoredPredictionStale ? 'text-yellow-800' : 'text-green-800'}`}>
+                  {isStoredPredictionStale ? 'Predictions are older than 7 days' : 'Predictions are saved on this device'}
+                </p>
+                <p className={`text-sm mt-1 ${isStoredPredictionStale ? 'text-yellow-700' : 'text-green-700'}`}>
+                  Showing {parsedReport.fileName} from {format(new Date(predictionGeneratedAt), 'MMM dd, yyyy HH:mm')}.
+                  {' '}Source: {predictionSource === 'upload' ? 'uploaded inventory report' : 'current POS inventory'}.
+                </p>
+              </div>
+            </div>
+
+            {isStoredPredictionStale && canReplaceInventoryReport && (
+              <div className="flex flex-col sm:flex-row gap-2">
+                <button
+                  type="button"
+                  onClick={() => inventoryInputRef.current?.click()}
+                  className="btn btn-secondary btn-md"
+                >
+                  <Upload className="h-4 w-4" />
+                  <span>Upload Fresh Report</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRefreshFromCurrentInventory}
+                  className="btn btn-primary btn-md"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  <span>Refresh From POS</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)] gap-6">
         <div
           onDragOver={(event) => {
@@ -436,6 +571,7 @@ export function PredictionManager() {
             <button
               type="button"
               onClick={() => inventoryInputRef.current?.click()}
+              disabled={!canReplaceInventoryReport}
               className="btn btn-secondary btn-md mt-5"
             >
               <Upload className="h-4 w-4" />
@@ -461,6 +597,7 @@ export function PredictionManager() {
             <select
               value={forecastPeriodPreset}
               onChange={(event) => setForecastPeriodPreset(event.target.value)}
+              disabled={settingsLocked}
               className="select"
             >
               {PERIOD_PRESETS.map(days => (
@@ -474,6 +611,7 @@ export function PredictionManager() {
                 min="1"
                 value={forecastPeriodCustom}
                 onChange={(event) => setForecastPeriodCustom(event.target.value)}
+                disabled={settingsLocked}
                 className="input input-sm"
               />
             )}
@@ -491,6 +629,7 @@ export function PredictionManager() {
                 <select
                   value={sourcePeriodPreset}
                   onChange={(event) => setSourcePeriodPreset(event.target.value)}
+                  disabled={settingsLocked}
                   className="select"
                 >
                   {PERIOD_PRESETS.map(days => (
@@ -504,11 +643,14 @@ export function PredictionManager() {
                     min="1"
                     value={sourcePeriodCustom}
                     onChange={(event) => setSourcePeriodCustom(event.target.value)}
+                    disabled={settingsLocked}
                     className="input input-sm"
                   />
                 )}
                 <p className="text-xs text-gray-500">
-                  Used only when the model is missing or a product is unseen by XGBoost.
+                  {settingsLocked
+                    ? 'Saved predictions keep these settings locked until a fresh upload or POS refresh replaces them.'
+                    : 'Used only when the model is missing or a product is unseen by XGBoost.'}
                 </p>
               </>
             )}

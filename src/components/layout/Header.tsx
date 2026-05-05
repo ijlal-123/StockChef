@@ -71,6 +71,7 @@ export function Header({ currentView, onViewChange }: HeaderProps) {
   // Role-based navigation with proper permissions
   const getNavigationItems = () => {
     const role = state.currentUser?.role;
+    const canAccessInventoryAndCustomers = role === 'admin' || role === 'manager' || role === 'cashier';
     const items = [];
 
     // POS - All roles can access
@@ -81,13 +82,13 @@ export function Header({ currentView, onViewChange }: HeaderProps) {
       items.push({ id: 'transactions', label: 'Sales', icon: Receipt, color: 'text-green-600' });
     }
 
-    // Inventory - Manager and Admin can access
-    if (role === 'admin' || role === 'manager') {
+    // Inventory - Admin, manager, and cashier can access
+    if (canAccessInventoryAndCustomers) {
       items.push({ id: 'inventory', label: 'Inventory', icon: Package, color: 'text-purple-600' });
     }
 
-    // Customers - Manager and Admin can access
-    if (role === 'admin' || role === 'manager') {
+    // Customers - Admin, manager, and cashier can access
+    if (canAccessInventoryAndCustomers) {
       items.push({ id: 'customers', label: 'Customers', icon: Users, color: 'text-orange-600' });
     }
 

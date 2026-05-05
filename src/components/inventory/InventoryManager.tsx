@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Plus, Search, Edit, Trash2, Package, AlertTriangle, TrendingUp, TrendingDown, Filter } from 'lucide-react';
+import { useState } from 'react';
+import { Plus, Search, Edit, Trash2, Package, AlertTriangle, TrendingUp, TrendingDown } from 'lucide-react';
 import { Product } from '../../types';
 import { useApp } from '../../context/SupabaseAppContext';
 import { ProductModal } from './ProductModal';
@@ -7,6 +7,7 @@ import { swalConfig } from '../../lib/sweetAlert';
 
 export function InventoryManager() {
   const { state } = useApp();
+  const canEditInventory = state.currentUser?.role === 'admin' || state.currentUser?.role === 'manager';
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [showProductModal, setShowProductModal] = useState(false);
@@ -57,11 +58,13 @@ export function InventoryManager() {
   const outOfStockProducts = state.products.filter((p: Product) => p.trackInventory && p.stock === 0);
 
   const handleEditProduct = (product: Product) => {
+    if (!canEditInventory) return;
     setEditingProduct(product);
     setShowProductModal(true);
   };
 
   const handleDeleteProduct = async (productId: string) => {
+    if (!canEditInventory) return;
     const result = await swalConfig.deleteConfirm('product');
     if (result.isConfirmed) {
       try {
@@ -79,6 +82,7 @@ export function InventoryManager() {
   };
 
   const handleAddProduct = () => {
+    if (!canEditInventory) return;
     setEditingProduct(null);
     setShowProductModal(true);
   };
@@ -89,16 +93,20 @@ export function InventoryManager() {
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center space-y-4 lg:space-y-0">
         <div>
           <h1 className="text-2xl lg:text-3xl font-bold text-gray-900">Inventory Management</h1>
-          <p className="text-gray-600 mt-1">Manage your products and stock levels</p>
+          <p className="text-gray-600 mt-1">
+            {canEditInventory ? 'Manage your products and stock levels' : 'View products and stock levels'}
+          </p>
         </div>
         
-        <button
-          onClick={handleAddProduct}
-          className="btn btn-primary btn-lg"
-        >
-          <Plus className="h-5 w-5" />
-          <span>Add Product</span>
-        </button>
+        {canEditInventory && (
+          <button
+            onClick={handleAddProduct}
+            className="btn btn-primary btn-lg"
+          >
+            <Plus className="h-5 w-5" />
+            <span>Add Product</span>
+          </button>
+        )}
       </div>
 
       {/* Stats Cards */}
@@ -210,7 +218,7 @@ export function InventoryManager() {
                 <th className="table-header-cell">Cost</th>
                 <th className="table-header-cell">Stock</th>
                 <th className="table-header-cell">Status</th>
-                <th className="table-header-cell text-right">Actions</th>
+                {canEditInventory && <th className="table-header-cell text-right">Actions</th>}
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
@@ -264,22 +272,24 @@ export function InventoryManager() {
                         {isOutOfStock ? 'Out of Stock' : isLowStock ? 'Low Stock' : 'In Stock'}
                       </span>
                     </td>
-                    <td className="table-cell text-right">
-                      <div className="flex items-center justify-end space-x-2">
-                        <button
-                          onClick={() => handleEditProduct(product)}
-                          className="text-blue-600 hover:text-blue-900 p-2 rounded-lg hover:bg-blue-50 transition-colors"
-                        >
-                          <Edit className="h-4 w-4" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteProduct(product.id)}
-                          className="text-red-600 hover:text-red-900 p-2 rounded-lg hover:bg-red-50 transition-colors"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </td>
+                    {canEditInventory && (
+                      <td className="table-cell text-right">
+                        <div className="flex items-center justify-end space-x-2">
+                          <button
+                            onClick={() => handleEditProduct(product)}
+                            className="text-blue-600 hover:text-blue-900 p-2 rounded-lg hover:bg-blue-50 transition-colors"
+                          >
+                            <Edit className="h-4 w-4" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteProduct(product.id)}
+                            className="text-red-600 hover:text-red-900 p-2 rounded-lg hover:bg-red-50 transition-colors"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -288,11 +298,13 @@ export function InventoryManager() {
         </div>
       </div>
 
-      <ProductModal
-        isOpen={showProductModal}
-        onClose={() => setShowProductModal(false)}
-        product={editingProduct}
-      />
+      {canEditInventory && (
+        <ProductModal
+          isOpen={showProductModal}
+          onClose={() => setShowProductModal(false)}
+          product={editingProduct}
+        />
+      )}
     </div>
   );
 }

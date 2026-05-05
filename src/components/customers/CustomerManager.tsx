@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Plus, Search, Edit, Trash2, User, Mail, Phone, CreditCard, Eye } from 'lucide-react';
 import { Customer } from '../../types';
 import { useApp } from '../../context/SupabaseAppContext';
@@ -8,6 +8,7 @@ import { swalConfig } from '../../lib/sweetAlert';
 
 export function CustomerManager() {
   const { state, dispatch } = useApp();
+  const canEditCustomers = state.currentUser?.role === 'admin' || state.currentUser?.role === 'manager';
   const [searchTerm, setSearchTerm] = useState('');
   const [showCustomerModal, setShowCustomerModal] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
@@ -20,6 +21,7 @@ export function CustomerManager() {
   );
 
   const handleEditCustomer = (customer: Customer) => {
+    if (!canEditCustomers) return;
     setEditingCustomer(customer);
     setShowCustomerModal(true);
   };
@@ -28,7 +30,8 @@ export function CustomerManager() {
     setViewingCustomer(customer);
   };
 
-    const handleDeleteCustomer = async (customerId: string) => {
+  const handleDeleteCustomer = async (customerId: string) => {
+    if (!canEditCustomers) return;
     const result = await swalConfig.deleteConfirm('customer');
     if (result.isConfirmed) {
       try {
@@ -45,6 +48,7 @@ export function CustomerManager() {
   };
 
   const handleAddCustomer = () => {
+    if (!canEditCustomers) return;
     setEditingCustomer(null);
     setShowCustomerModal(true);
   };
@@ -115,13 +119,15 @@ export function CustomerManager() {
             />
           </div>
 
-          <button
-            onClick={handleAddCustomer}
-            className="flex items-center space-x-2 px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 transition-all font-semibold shadow-lg hover:shadow-xl whitespace-nowrap"
-          >
-            <Plus className="h-5 w-5" />
-            <span>Add Customer</span>
-          </button>
+          {canEditCustomers && (
+            <button
+              onClick={handleAddCustomer}
+              className="flex items-center space-x-2 px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 transition-all font-semibold shadow-lg hover:shadow-xl whitespace-nowrap"
+            >
+              <Plus className="h-5 w-5" />
+              <span>Add Customer</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -192,20 +198,24 @@ export function CustomerManager() {
                       >
                         <Eye className="h-4 w-4" />
                       </button>
-                      <button
-                        onClick={() => handleEditCustomer(customer)}
-                        className="text-blue-600 hover:text-blue-900 p-2 rounded-lg hover:bg-blue-50 transition-colors"
-                        title="Edit Customer"
-                      >
-                        <Edit className="h-4 w-4" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteCustomer(customer.id)}
-                        className="text-red-600 hover:text-red-900 p-2 rounded-lg hover:bg-red-50 transition-colors"
-                        title="Delete Customer"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      {canEditCustomers && (
+                        <>
+                          <button
+                            onClick={() => handleEditCustomer(customer)}
+                            className="text-blue-600 hover:text-blue-900 p-2 rounded-lg hover:bg-blue-50 transition-colors"
+                            title="Edit Customer"
+                          >
+                            <Edit className="h-4 w-4" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteCustomer(customer.id)}
+                            className="text-red-600 hover:text-red-900 p-2 rounded-lg hover:bg-red-50 transition-colors"
+                            title="Delete Customer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -215,11 +225,13 @@ export function CustomerManager() {
         </div>
       </div>
 
-      <CustomerModal
-        isOpen={showCustomerModal}
-        onClose={() => setShowCustomerModal(false)}
-        customer={editingCustomer}
-      />
+      {canEditCustomers && (
+        <CustomerModal
+          isOpen={showCustomerModal}
+          onClose={() => setShowCustomerModal(false)}
+          customer={editingCustomer}
+        />
+      )}
 
       {viewingCustomer && (
         <CustomerDetailModal

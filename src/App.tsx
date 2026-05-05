@@ -17,6 +17,9 @@ function AppContent() {
   const { user, loading } = useAuth();
   const { state } = useApp();
   const [currentView, setCurrentView] = useState('pos');
+  const canAccessInventoryAndCustomers = (role?: string) => (
+    role === 'admin' || role === 'manager' || role === 'cashier'
+  );
 
   useEffect(() => {
     const root = document.documentElement;
@@ -53,8 +56,13 @@ function AppContent() {
   const renderCurrentView = () => {
     const userRole = state.currentUser?.role;
     
-    // Restrict cashiers to POS only
-    if (userRole === 'cashier' && currentView !== 'pos') {
+    // Restrict cashiers to POS, Inventory, and Customers only
+    if (
+      userRole === 'cashier'
+      && currentView !== 'pos'
+      && currentView !== 'inventory'
+      && currentView !== 'customers'
+    ) {
       setCurrentView('pos');
       return <POSTerminal />;
     }
@@ -70,15 +78,15 @@ function AppContent() {
         setCurrentView('pos');
         return <POSTerminal />;
       case 'inventory':
-        // Only allow admin and manager to access inventory
-        if (userRole === 'admin' || userRole === 'manager') {
+        // Allow admin, manager, and cashier to access inventory
+        if (canAccessInventoryAndCustomers(userRole)) {
           return <InventoryManager />;
         }
         setCurrentView('pos');
         return <POSTerminal />;
       case 'customers':
-        // Only allow admin and manager to access customers
-        if (userRole === 'admin' || userRole === 'manager') {
+        // Allow admin, manager, and cashier to access customers
+        if (canAccessInventoryAndCustomers(userRole)) {
           return <CustomerManager />;
         }
         setCurrentView('pos');
