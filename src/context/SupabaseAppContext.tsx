@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useReducer, useEffect, useState } from 'react';
 import {
-  Product, Customer, Sale, User, Discount, CartItem, AppSettings, SalesTab, DiscountCondition, AppliedDiscount, CardDetails, Deal
+  Product, Customer, Sale, User, Discount, CartItem, AppSettings, SalesTab, DiscountCondition, Deal, WasteRecord
 } from '../types';
 import { useAuth } from './AuthContext';
 import {
@@ -11,7 +11,8 @@ import {
   dealsService,
   settingsService,
   usersService,
-  salesTabsService
+  salesTabsService,
+  wasteRecordsService
 } from '../lib/services';
 
 interface AppState {
@@ -21,6 +22,7 @@ interface AppState {
   users: User[];
   discounts: Discount[];
   deals: Deal[];
+  wasteRecords: WasteRecord[];
   cart: CartItem[];
   currentUser: User | null;
   settings: AppSettings;
@@ -63,6 +65,10 @@ type AppAction =
   | { type: 'ADD_DEAL'; payload: Deal }
   | { type: 'UPDATE_DEAL'; payload: Deal }
   | { type: 'DELETE_DEAL'; payload: string }
+  | { type: 'SET_WASTE_RECORDS'; payload: WasteRecord[] }
+  | { type: 'ADD_WASTE_RECORD'; payload: WasteRecord }
+  | { type: 'UPDATE_WASTE_RECORD'; payload: WasteRecord }
+  | { type: 'DELETE_WASTE_RECORD'; payload: string }
   | { type: 'ADD_SALES_TAB'; payload: SalesTab }
   | { type: 'UPDATE_SALES_TAB'; payload: { id: string; updates: Partial<SalesTab> } }
   | { type: 'REMOVE_SALES_TAB'; payload: string }
@@ -76,6 +82,7 @@ const initialState: AppState = {
   users: [],
   discounts: [],
   deals: [],
+  wasteRecords: [],
   cart: [],
   currentUser: null,
   selectedCustomer: null,
@@ -207,6 +214,20 @@ function appReducer(state: AppState, action: AppAction): AppState {
         ...state,
         deals: state.deals.filter(d => d.id !== action.payload),
       };
+    case 'SET_WASTE_RECORDS':
+      return { ...state, wasteRecords: action.payload };
+    case 'ADD_WASTE_RECORD':
+      return { ...state, wasteRecords: [action.payload, ...state.wasteRecords] };
+    case 'UPDATE_WASTE_RECORD':
+      return {
+        ...state,
+        wasteRecords: state.wasteRecords.map(record => record.id === action.payload.id ? action.payload : record),
+      };
+    case 'DELETE_WASTE_RECORD':
+      return {
+        ...state,
+        wasteRecords: state.wasteRecords.filter(record => record.id !== action.payload),
+      };
     case 'ADD_SALES_TAB':
       return { 
         ...state, 
@@ -267,6 +288,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: 'SET_USERS', payload: [] });
       dispatch({ type: 'SET_DISCOUNTS', payload: [] });
       dispatch({ type: 'SET_DEALS', payload: [] });
+      dispatch({ type: 'SET_WASTE_RECORDS', payload: [] });
       dispatch({ type: 'SET_SALES_TABS', payload: [] });
       dispatch({ type: 'CLEAR_CART' });
       dispatch({ type: 'SET_CURRENT_USER', payload: null });
@@ -293,7 +315,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deals,
         settings,
         users,
-        salesTabs
+        salesTabs,
+        wasteRecords
       ] = await Promise.all([
         productsService.getAll(),
         customersService.getAll(),
@@ -302,7 +325,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         dealsService.getAll(),
         settingsService.get(),
         usersService.getAll(),
-        user ? salesTabsService.getByUserId(user.id) : Promise.resolve([])
+        user ? salesTabsService.getByUserId(user.id) : Promise.resolve([]),
+        wasteRecordsService.getAll()
       ]);
 
       dispatch({ type: 'SET_PRODUCTS', payload: products });
@@ -313,6 +337,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: 'SET_SETTINGS', payload: settings });
       dispatch({ type: 'SET_USERS', payload: users });
       dispatch({ type: 'SET_SALES_TABS', payload: salesTabs });
+      dispatch({ type: 'SET_WASTE_RECORDS', payload: wasteRecords });
 
       // Create initial sales tab if none exist
       if (salesTabs.length === 0 && user) {

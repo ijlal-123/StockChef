@@ -1,9 +1,14 @@
-import { useState } from 'react';
-import { Plus, Search, Edit, Trash2, Package, AlertTriangle, TrendingUp, TrendingDown } from 'lucide-react';
-import { Product } from '../../types';
+import { Fragment, useMemo, useState } from 'react';
+import { Plus, Search, Edit, Trash2, Package, AlertTriangle, TrendingUp, TrendingDown, CalendarDays, ChevronDown, ChevronRight, Percent, Gift, ClipboardList } from 'lucide-react';
+import { DealInitialData, DiscountInitialData, ExpiryStatus, Product, ProductBatch } from '../../types';
 import { useApp } from '../../context/SupabaseAppContext';
 import { ProductModal } from './ProductModal';
+import { RecordWasteModal } from './RecordWasteModal';
+import { DiscountModal } from '../discounts/DiscountModal';
+import { DealModal } from '../discounts/DealModal';
 import { swalConfig } from '../../lib/sweetAlert';
+import { buildWasteSuggestions, calculateExpiryRisk, getStatusLabel, summarizeExpiryRisks } from '../../lib/expiryWaste';
+import { format } from 'date-fns';
 
 export function InventoryManager() {
   const { state } = useApp();
@@ -12,21 +17,39 @@ export function InventoryManager() {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [showProductModal, setShowProductModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
-  const [sortBy, setSortBy] = useState<'name' | 'stock' | 'price'>('name');
+  const [sortBy, setSortBy] = useState<'name' | 'stock' | 'price' | 'expiry'>('name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [expiryFilter, setExpiryFilter] = useState<ExpiryStatus | 'all'>('all');
+  const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
+  const [wasteProduct, setWasteProduct] = useState<Product | null>(null);
+  const [wasteBatch, setWasteBatch] = useState<ProductBatch | undefined>();
+  const [discountInitialData, setDiscountInitialData] = useState<DiscountInitialData | null>(null);
+  const [dealInitialData, setDealInitialData] = useState<DealInitialData | null>(null);
+  const [showDiscountModal, setShowDiscountModal] = useState(false);
+  const [showDealModal, setShowDealModal] = useState(false);
 
   const categories = ['All', ...Array.from(new Set(state.products.map((p: Product) => p.category)))];
+
+  const expirySummary = useMemo(() => summarizeExpiryRisks(state.products), [state.products]);
+  const riskByProductId = useMemo(() => new Map(
+    expirySummary.risks.map(risk => [risk.product.id, risk])
+  ), [expirySummary.risks]);
+  const wasteSuggestions = useMemo(() => buildWasteSuggestions(expirySummary.riskyProducts), [expirySummary.riskyProducts]);
 
   const filteredProducts = state.products
     .filter(product => {
       const matchesSearch = product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
                            product.sku.toLowerCase().includes(searchTerm.toLowerCase());
       const matchesCategory = selectedCategory === 'All' || product.category === selectedCategory;
-      return matchesSearch && matchesCategory;
+      const risk = riskByProductId.get(product.id) || calculateExpiryRisk(product);
+      const matchesExpiry = expiryFilter === 'all' || risk.status === expiryFilter;
+      return matchesSearch && matchesCategory && matchesExpiry;
     })
     .sort((a, b) => {
       let aValue: string | number;
       let bValue: string | number;
+      const aRisk = riskByProductId.get(a.id) || calculateExpiryRisk(a);
+      const bRisk = riskByProductId.get(b.id) || calculateExpiryRisk(b);
 
       switch (sortBy) {
         case 'name':
@@ -40,6 +63,10 @@ export function InventoryManager() {
         case 'price':
           aValue = a.price;
           bValue = b.price;
+          break;
+        case 'expiry':
+          aValue = aRisk.daysUntilExpiry ?? 99999;
+          bValue = bRisk.daysUntilExpiry ?? 99999;
           break;
         default:
           aValue = a.name.toLowerCase();
@@ -85,6 +112,61 @@ export function InventoryManager() {
     if (!canEditInventory) return;
     setEditingProduct(null);
     setShowProductModal(true);
+  };
+
+  const handleRecordWaste = (product: Product, batch?: ProductBatch) => {
+    if (!canEditInventory) return;
+    setWasteProduct(product);
+    setWasteBatch(batch);
+  };
+
+  const handleDraftDiscount = (product: Product) => {
+    if (!canEditInventory) return;
+    const risk = riskByProductId.get(product.id) || calculateExpiryRisk(product);
+    const discountValue = risk.status === 'expires_today' ? '25' : risk.status === 'near_expiry' ? '15' : '10';
+    setDiscountInitialData({
+      name: `Waste Saver - ${product.name}`,
+      description: `Expiry-risk discount for ${product.name}${risk.earliestBatch ? ` batch ${risk.earliestBatch.batchNumber}` : ''}.`,
+      type: 'percentage',
+      value: discountValue,
+      validFrom: new Date().toISOString().split('T')[0],
+      validTo: (risk.earliestBatch?.expiryDate || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)).toISOString().split('T')[0],
+      conditions: [{ type: 'specific_products', value: [product.id], operator: 'in_array', minQuantity: 1 }],
+      active: true,
+    });
+    setShowDiscountModal(true);
+  };
+
+  const handleDraftDeal = (product: Product) => {
+    if (!canEditInventory) return;
+    const risk = riskByProductId.get(product.id) || calculateExpiryRisk(product);
+    const dealPrice = Math.max(0.01, product.price * 0.85).toFixed(2);
+    setDealInitialData({
+      name: `Use First Bundle - ${product.name}`,
+      description: `Draft bundle to move near-expiry stock for ${product.name}.`,
+      price: dealPrice,
+      validFrom: new Date().toISOString().split('T')[0],
+      validTo: (risk.earliestBatch?.expiryDate || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)).toISOString().split('T')[0],
+      items: [{ productId: product.id, quantity: 1 }],
+      active: true,
+    });
+    setShowDealModal(true);
+  };
+
+  const getExpiryBadgeClass = (status: ExpiryStatus) => {
+    switch (status) {
+      case 'expired':
+      case 'expires_today':
+        return 'badge-danger';
+      case 'near_expiry':
+        return 'badge-warning';
+      case 'watchlist':
+        return 'badge-info';
+      case 'healthy':
+        return 'badge-success';
+      default:
+        return 'badge-secondary';
+    }
   };
 
   return (
@@ -160,6 +242,54 @@ export function InventoryManager() {
         </div>
       </div>
 
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4 lg:gap-6">
+        <div className="stat-card bg-gradient-to-br from-red-500 to-red-600">
+          <div className="flex items-center justify-between relative z-10">
+            <div>
+              <p className="text-red-100 text-sm font-medium">Expired Batches</p>
+              <p className="text-2xl lg:text-3xl font-bold">{expirySummary.expiredBatches.length}</p>
+            </div>
+            <AlertTriangle className="h-7 w-7 lg:h-8 lg:w-8" />
+          </div>
+        </div>
+        <div className="stat-card bg-gradient-to-br from-amber-500 to-orange-600">
+          <div className="flex items-center justify-between relative z-10">
+            <div>
+              <p className="text-orange-100 text-sm font-medium">Near Expiry</p>
+              <p className="text-2xl lg:text-3xl font-bold">{expirySummary.nearExpiryBatches.length + expirySummary.expiresTodayBatches.length}</p>
+            </div>
+            <CalendarDays className="h-7 w-7 lg:h-8 lg:w-8" />
+          </div>
+        </div>
+        <div className="stat-card bg-gradient-to-br from-cyan-500 to-cyan-600">
+          <div className="flex items-center justify-between relative z-10">
+            <div>
+              <p className="text-cyan-100 text-sm font-medium">Watchlist</p>
+              <p className="text-2xl lg:text-3xl font-bold">{expirySummary.watchlistBatches.length}</p>
+            </div>
+            <ClipboardList className="h-7 w-7 lg:h-8 lg:w-8" />
+          </div>
+        </div>
+        <div className="stat-card bg-gradient-to-br from-violet-500 to-purple-600">
+          <div className="flex items-center justify-between relative z-10">
+            <div>
+              <p className="text-purple-100 text-sm font-medium">At-Risk Quantity</p>
+              <p className="text-2xl lg:text-3xl font-bold">{expirySummary.atRiskQuantity}</p>
+            </div>
+            <Package className="h-7 w-7 lg:h-8 lg:w-8" />
+          </div>
+        </div>
+        <div className="stat-card bg-gradient-to-br from-slate-600 to-slate-700">
+          <div className="flex items-center justify-between relative z-10">
+            <div>
+              <p className="text-slate-100 text-sm font-medium">At-Risk Cost</p>
+              <p className="text-xl lg:text-2xl font-bold">{state.settings.currency} {expirySummary.atRiskValue.toFixed(2)}</p>
+            </div>
+            <TrendingDown className="h-7 w-7 lg:h-8 lg:w-8" />
+          </div>
+        </div>
+      </div>
+
       {/* Filters and Controls */}
       <div className="card p-4 lg:p-6">
         <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center space-y-4 lg:space-y-0 gap-4">
@@ -189,7 +319,7 @@ export function InventoryManager() {
               value={`${sortBy}-${sortOrder}`}
               onChange={(e) => {
                 const [field, order] = e.target.value.split('-');
-                setSortBy(field as 'name' | 'stock' | 'price');
+                setSortBy(field as 'name' | 'stock' | 'price' | 'expiry');
                 setSortOrder(order as 'asc' | 'desc');
               }}
               className="select min-w-[150px]"
@@ -200,10 +330,67 @@ export function InventoryManager() {
               <option value="stock-desc">Stock High-Low</option>
               <option value="price-asc">Price Low-High</option>
               <option value="price-desc">Price High-Low</option>
+              <option value="expiry-asc">Expiry Soonest</option>
+              <option value="expiry-desc">Expiry Latest</option>
+            </select>
+
+            <select
+              value={expiryFilter}
+              onChange={(e) => setExpiryFilter(e.target.value as ExpiryStatus | 'all')}
+              className="select min-w-[170px]"
+            >
+              <option value="all">All Expiry Statuses</option>
+              <option value="expired">Expired</option>
+              <option value="expires_today">Expires Today</option>
+              <option value="near_expiry">Near Expiry</option>
+              <option value="watchlist">Watchlist</option>
+              <option value="healthy">Healthy</option>
+              <option value="not_tracked">Not Tracked</option>
             </select>
           </div>
         </div>
       </div>
+
+      {wasteSuggestions.length > 0 && (
+        <div className="card p-4 lg:p-6">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-lg font-bold text-gray-900">Waste Actions</h2>
+              <p className="text-sm text-gray-600">Review suggestions before creating discounts, deals, or waste records.</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            {wasteSuggestions.slice(0, 3).map(suggestion => {
+              const product = state.products.find(item => item.id === suggestion.productId);
+              return (
+                <div key={suggestion.id} className="border border-gray-200 rounded-xl p-4 bg-white">
+                  <span className={`badge ${suggestion.urgency === 'critical' || suggestion.urgency === 'high' ? 'badge-warning' : 'badge-info'}`}>
+                    {suggestion.urgency}
+                  </span>
+                  <h3 className="font-semibold text-gray-900 mt-3">{suggestion.title}</h3>
+                  <p className="text-sm text-gray-600 mt-2">{suggestion.description}</p>
+                  {canEditInventory && product && (
+                    <div className="flex flex-wrap gap-2 mt-4">
+                      <button className="btn btn-secondary btn-sm" onClick={() => handleDraftDiscount(product)}>
+                        <Percent className="h-4 w-4" />
+                        <span>Draft Discount</span>
+                      </button>
+                      <button className="btn btn-secondary btn-sm" onClick={() => handleDraftDeal(product)}>
+                        <Gift className="h-4 w-4" />
+                        <span>Draft Deal</span>
+                      </button>
+                      <button className="btn btn-secondary btn-sm" onClick={() => handleRecordWaste(product)}>
+                        <Trash2 className="h-4 w-4" />
+                        <span>Record Waste</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Products Table */}
       <div className="card overflow-hidden">
@@ -218,6 +405,7 @@ export function InventoryManager() {
                 <th className="table-header-cell">Cost</th>
                 <th className="table-header-cell">Stock</th>
                 <th className="table-header-cell">Status</th>
+                <th className="table-header-cell">Expiry</th>
                 {canEditInventory && <th className="table-header-cell text-right">Actions</th>}
               </tr>
             </thead>
@@ -225,11 +413,22 @@ export function InventoryManager() {
               {filteredProducts.map((product) => {
                 const isLowStock = product.trackInventory && product.stock <= product.minStock;
                 const isOutOfStock = product.trackInventory && product.stock === 0;
+                const risk = riskByProductId.get(product.id) || calculateExpiryRisk(product);
+                const isExpanded = expandedProductId === product.id;
                 
                 return (
-                  <tr key={product.id} className="table-row">
+                  <Fragment key={product.id}>
+                  <tr className="table-row">
                     <td className="table-cell">
                       <div className="flex items-center">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedProductId(isExpanded ? null : product.id)}
+                          className="mr-2 p-1 rounded-lg hover:bg-gray-100"
+                          title="View batch details"
+                        >
+                          {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                        </button>
                         <div className="h-10 w-10 bg-gray-100 rounded-xl flex items-center justify-center flex-shrink-0">
                           <Package className="h-5 w-5 text-gray-400" />
                         </div>
@@ -272,9 +471,35 @@ export function InventoryManager() {
                         {isOutOfStock ? 'Out of Stock' : isLowStock ? 'Low Stock' : 'In Stock'}
                       </span>
                     </td>
+                    <td className="table-cell">
+                      <div className="space-y-1">
+                        <span className={`badge ${getExpiryBadgeClass(risk.status)}`}>
+                          {getStatusLabel(risk.status)}
+                        </span>
+                        {risk.earliestBatch && (
+                          <p className="text-xs text-gray-500">
+                            {format(risk.earliestBatch.expiryDate, 'MMM dd, yyyy')} · {risk.daysUntilExpiry}d
+                          </p>
+                        )}
+                      </div>
+                    </td>
                     {canEditInventory && (
                       <td className="table-cell text-right">
                         <div className="flex items-center justify-end space-x-2">
+                          <button
+                            onClick={() => handleRecordWaste(product)}
+                            className="text-amber-600 hover:text-amber-900 p-2 rounded-lg hover:bg-amber-50 transition-colors"
+                            title="Record Waste"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                          <button
+                            onClick={() => handleDraftDiscount(product)}
+                            className="text-pink-600 hover:text-pink-900 p-2 rounded-lg hover:bg-pink-50 transition-colors"
+                            title="Draft Discount"
+                          >
+                            <Percent className="h-4 w-4" />
+                          </button>
                           <button
                             onClick={() => handleEditProduct(product)}
                             className="text-blue-600 hover:text-blue-900 p-2 rounded-lg hover:bg-blue-50 transition-colors"
@@ -291,6 +516,39 @@ export function InventoryManager() {
                       </td>
                     )}
                   </tr>
+                  {isExpanded && (
+                    <tr>
+                      <td colSpan={canEditInventory ? 9 : 8} className="bg-gray-50 px-6 py-4">
+                        {product.batches && product.batches.length > 0 ? (
+                          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                            {product.batches.map(batch => {
+                              const batchStatus = calculateExpiryRisk({ ...product, batches: [batch] }).status;
+                              return (
+                                <div key={batch.id} className="rounded-xl border border-gray-200 bg-white p-4 flex items-center justify-between gap-4">
+                                  <div>
+                                    <p className="font-semibold text-gray-900">{batch.batchNumber}</p>
+                                    <p className="text-sm text-gray-600">Expires {format(batch.expiryDate, 'MMM dd, yyyy')} · Qty {batch.quantity}</p>
+                                    <p className="text-xs text-gray-500">Cost value: {state.settings.currency} {(batch.quantity * (batch.costPrice || product.cost || 0)).toFixed(2)}</p>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <span className={`badge ${getExpiryBadgeClass(batchStatus)}`}>{getStatusLabel(batchStatus)}</span>
+                                    {canEditInventory && (
+                                      <button className="btn btn-secondary btn-sm" onClick={() => handleRecordWaste(product, batch)}>
+                                        Record Waste
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <p className="text-sm text-gray-500">No batch details available for this product.</p>
+                        )}
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -304,6 +562,37 @@ export function InventoryManager() {
           onClose={() => setShowProductModal(false)}
           product={editingProduct}
         />
+      )}
+      <RecordWasteModal
+        isOpen={Boolean(wasteProduct)}
+        onClose={() => {
+          setWasteProduct(null);
+          setWasteBatch(undefined);
+        }}
+        product={wasteProduct}
+        batch={wasteBatch}
+      />
+      {canEditInventory && (
+        <>
+          <DiscountModal
+            isOpen={showDiscountModal}
+            onClose={() => {
+              setShowDiscountModal(false);
+              setDiscountInitialData(null);
+            }}
+            discount={null}
+            initialData={discountInitialData}
+          />
+          <DealModal
+            isOpen={showDealModal}
+            onClose={() => {
+              setShowDealModal(false);
+              setDealInitialData(null);
+            }}
+            deal={null}
+            initialData={dealInitialData}
+          />
+        </>
       )}
     </div>
   );

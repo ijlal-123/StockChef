@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import { Product, Customer, Sale, Discount, User, AppSettings, SalesTab, ProductBatch, Deal, DealItem } from '../types'
+import { Product, Customer, Sale, Discount, User, AppSettings, SalesTab, Deal, DealItem, WasteRecord } from '../types'
 
 // Products Service
 export const productsService = {
@@ -582,6 +582,93 @@ export const dealsService = {
   async delete(id: string): Promise<void> {
     const { error } = await supabase
       .from('deals')
+      .delete()
+      .eq('id', id)
+
+    if (error) throw error
+  }
+}
+
+const mapWasteRecord = (record: any): WasteRecord => ({
+  id: record.id,
+  productId: record.product_id,
+  productName: record.product_name || record.products?.name || '',
+  batchId: record.batch_id || undefined,
+  batchNumber: record.batch_number || record.product_batches?.batch_number || undefined,
+  quantity: record.quantity || 0,
+  reason: record.reason,
+  estimatedLoss: record.estimated_loss || 0,
+  note: record.note || undefined,
+  recordedBy: record.recorded_by || undefined,
+  recordedByName: record.recorded_by_name || record.users?.name || undefined,
+  recordedAt: new Date(record.recorded_at || record.created_at),
+  createdAt: new Date(record.created_at),
+  updatedAt: record.updated_at ? new Date(record.updated_at) : undefined
+})
+
+export const wasteRecordsService = {
+  async getAll(): Promise<WasteRecord[]> {
+    const { data, error } = await (supabase as any)
+      .from('waste_records')
+      .select(`
+        *,
+        products (name),
+        product_batches (batch_number),
+        users (name)
+      `)
+      .order('recorded_at', { ascending: false })
+
+    if (error) throw error
+
+    return (data || []).map(mapWasteRecord)
+  },
+
+  async create(record: Omit<WasteRecord, 'id' | 'createdAt' | 'updatedAt'>): Promise<WasteRecord> {
+    const { data, error } = await (supabase as any)
+      .from('waste_records')
+      .insert({
+        product_id: record.productId,
+        product_name: record.productName,
+        batch_id: record.batchId,
+        batch_number: record.batchNumber,
+        quantity: record.quantity,
+        reason: record.reason,
+        estimated_loss: record.estimatedLoss,
+        note: record.note,
+        recorded_by: record.recordedBy,
+        recorded_by_name: record.recordedByName,
+        recorded_at: record.recordedAt.toISOString()
+      })
+      .select()
+      .single()
+
+    if (error) throw error
+
+    return mapWasteRecord(data)
+  },
+
+  async update(id: string, record: Partial<WasteRecord>): Promise<WasteRecord> {
+    const { data, error } = await (supabase as any)
+      .from('waste_records')
+      .update({
+        quantity: record.quantity,
+        reason: record.reason,
+        estimated_loss: record.estimatedLoss,
+        note: record.note,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id)
+      .select()
+      .single()
+
+    if (error) throw error
+
+    return mapWasteRecord(data)
+  },
+
+  async delete(id: string): Promise<void> {
+    const { error } = await (supabase as any)
+      .from('waste_records')
       .delete()
       .eq('id', id)
 

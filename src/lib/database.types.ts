@@ -344,6 +344,79 @@ export interface Database {
         }
         Relationships: []
       }
+      waste_records: {
+        Row: {
+          batch_id: string | null
+          batch_number: string | null
+          created_at: string | null
+          estimated_loss: number
+          id: string
+          note: string | null
+          product_id: string | null
+          product_name: string
+          quantity: number
+          reason: string
+          recorded_at: string
+          recorded_by: string | null
+          recorded_by_name: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          batch_id?: string | null
+          batch_number?: string | null
+          created_at?: string | null
+          estimated_loss?: number
+          id?: string
+          note?: string | null
+          product_id?: string | null
+          product_name: string
+          quantity: number
+          reason: string
+          recorded_at?: string
+          recorded_by?: string | null
+          recorded_by_name?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          batch_id?: string | null
+          batch_number?: string | null
+          created_at?: string | null
+          estimated_loss?: number
+          id?: string
+          note?: string | null
+          product_id?: string | null
+          product_name?: string
+          quantity?: number
+          reason?: string
+          recorded_at?: string
+          recorded_by?: string | null
+          recorded_by_name?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "waste_records_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "product_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "waste_records_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "waste_records_recorded_by_fkey"
+            columns: ["recorded_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       sales: {
         Row: {
           applied_discounts: Json | null

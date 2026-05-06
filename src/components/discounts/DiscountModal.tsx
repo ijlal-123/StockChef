@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Plus, Trash2 } from 'lucide-react';
-import { Discount, DiscountCondition } from '../../types';
+import { Discount, DiscountCondition, DiscountInitialData } from '../../types';
 import { useApp } from '../../context/SupabaseAppContext';
 import { swalConfig } from '../../lib/sweetAlert';
 
@@ -8,14 +8,15 @@ interface DiscountModalProps {
   isOpen: boolean;
   onClose: () => void;
   discount: Discount | null;
+  initialData?: DiscountInitialData | null;
 }
 
-export function DiscountModal({ isOpen, onClose, discount }: DiscountModalProps) {
+export function DiscountModal({ isOpen, onClose, discount, initialData }: DiscountModalProps) {
   const { state, dispatch } = useApp();
   const [formData, setFormData] = useState({
     name: '',
     description: '',
-    type: 'percentage' as 'percentage' | 'fixed' | 'free_gift',
+    type: 'percentage' as 'percentage' | 'fixed' | 'bogo' | 'free_gift',
     value: '',
     minAmount: '',
     maxDiscount: '',
@@ -47,6 +48,21 @@ export function DiscountModal({ isOpen, onClose, discount }: DiscountModalProps)
       ));
       setFreeGiftProducts(discount.freeGiftProducts || []);
       setValidDays(discount.validDays || []);
+    } else if (initialData) {
+      setFormData({
+        name: initialData.name || '',
+        description: initialData.description || '',
+        type: initialData.type || 'percentage',
+        value: initialData.value || '',
+        minAmount: '',
+        maxDiscount: '',
+        validFrom: initialData.validFrom || new Date().toISOString().split('T')[0],
+        validTo: initialData.validTo || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+        active: initialData.active ?? true,
+      });
+      setConditions(initialData.conditions || []);
+      setFreeGiftProducts([]);
+      setValidDays([]);
     } else {
       setFormData({
         name: '',
@@ -63,7 +79,7 @@ export function DiscountModal({ isOpen, onClose, discount }: DiscountModalProps)
       setFreeGiftProducts([]);
       setValidDays([]);
     }
-  }, [discount]);
+  }, [discount, initialData, isOpen]);
 
   if (!isOpen) return null;
 

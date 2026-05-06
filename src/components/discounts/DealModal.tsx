@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { X, Plus, Trash2 } from 'lucide-react';
-import { Deal, DealItem } from '../../types';
+import { Deal, DealInitialData, DealItem } from '../../types';
 import { useApp } from '../../context/SupabaseAppContext';
 import { dealsService } from '../../lib/services';
 import { swalConfig } from '../../lib/sweetAlert';
@@ -9,9 +9,10 @@ interface DealModalProps {
   isOpen: boolean;
   onClose: () => void;
   deal: Deal | null;
+  initialData?: DealInitialData | null;
 }
 
-export function DealModal({ isOpen, onClose, deal }: DealModalProps) {
+export function DealModal({ isOpen, onClose, deal, initialData }: DealModalProps) {
   const { state, dispatch } = useApp();
   const [formData, setFormData] = useState({
     name: '',
@@ -39,6 +40,16 @@ export function DealModal({ isOpen, onClose, deal }: DealModalProps) {
         active: deal.active,
       });
       setItems(deal.items.length > 0 ? deal.items : []);
+    } else if (initialData) {
+      setFormData({
+        name: initialData.name || '',
+        description: initialData.description || '',
+        price: initialData.price || '',
+        validFrom: initialData.validFrom || new Date().toISOString().split('T')[0],
+        validTo: initialData.validTo || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+        active: initialData.active ?? true,
+      });
+      setItems(initialData.items || []);
     } else {
       setFormData({
         name: '',
@@ -50,7 +61,7 @@ export function DealModal({ isOpen, onClose, deal }: DealModalProps) {
       });
       setItems([]);
     }
-  }, [deal, isOpen]);
+  }, [deal, initialData, isOpen]);
 
   if (!isOpen) return null;
 

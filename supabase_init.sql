@@ -237,6 +237,27 @@ CREATE TABLE IF NOT EXISTS sales_tabs (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
+-- Waste Records Table (for actual waste/loss tracking)
+CREATE TABLE IF NOT EXISTS waste_records (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    product_id UUID REFERENCES products(id) ON DELETE SET NULL,
+    product_name TEXT NOT NULL,
+    batch_id UUID REFERENCES product_batches(id) ON DELETE SET NULL,
+    batch_number TEXT,
+    quantity DECIMAL(12,3) NOT NULL,
+    reason TEXT NOT NULL CHECK (reason IN ('expired', 'spoiled', 'damaged', 'returned', 'overproduction', 'other')),
+    estimated_loss DECIMAL(12,2) NOT NULL DEFAULT 0,
+    note TEXT,
+    recorded_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    recorded_by_name TEXT,
+    recorded_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+
+    CONSTRAINT waste_records_quantity_positive CHECK (quantity > 0),
+    CONSTRAINT waste_records_loss_non_negative CHECK (estimated_loss >= 0)
+);
+
 -- ================================================================
 -- 3. CREATE INDEXES FOR PERFORMANCE
 -- ================================================================
@@ -284,6 +305,12 @@ CREATE INDEX IF NOT EXISTS idx_users_active ON users(active);
 -- Sales Tabs indexes
 CREATE INDEX IF NOT EXISTS idx_sales_tabs_user_id ON sales_tabs(user_id);
 
+-- Waste Records indexes
+CREATE INDEX IF NOT EXISTS idx_waste_records_product_id ON waste_records(product_id);
+CREATE INDEX IF NOT EXISTS idx_waste_records_batch_id ON waste_records(batch_id);
+CREATE INDEX IF NOT EXISTS idx_waste_records_reason ON waste_records(reason);
+CREATE INDEX IF NOT EXISTS idx_waste_records_recorded_at ON waste_records(recorded_at);
+
 -- ================================================================
 -- 4. CREATE FUNCTIONS AND TRIGGERS
 -- ================================================================
@@ -309,6 +336,7 @@ CREATE TRIGGER update_deals_updated_at BEFORE UPDATE ON deals FOR EACH ROW EXECU
 CREATE TRIGGER update_users_updated_at BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 CREATE TRIGGER update_sales_updated_at BEFORE UPDATE ON sales FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 CREATE TRIGGER update_sales_tabs_updated_at BEFORE UPDATE ON sales_tabs FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+CREATE TRIGGER update_waste_records_updated_at BEFORE UPDATE ON waste_records FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
 -- Function to generate unique invoice numbers
 CREATE OR REPLACE FUNCTION generate_invoice_number()
@@ -396,6 +424,7 @@ ALTER TABLE deals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sales ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sales_tabs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE waste_records ENABLE ROW LEVEL SECURITY;
 
 -- App Settings policies (readable by all authenticated users, writable by authenticated users)
 CREATE POLICY "App settings are viewable by authenticated users" ON app_settings
@@ -492,6 +521,13 @@ CREATE POLICY "Users can manage their own sales tabs" ON sales_tabs
     FOR ALL USING (
         auth.role() = 'authenticated' AND user_id = auth.uid()
     );
+
+-- Waste records policies (viewable/editable by authenticated users)
+CREATE POLICY "Waste records are viewable by authenticated users" ON waste_records
+    FOR SELECT USING (auth.role() = 'authenticated');
+
+CREATE POLICY "Waste records are editable by authenticated users" ON waste_records
+    FOR ALL USING (auth.role() = 'authenticated');
 
 
 -- ================================================================

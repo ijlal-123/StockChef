@@ -6,6 +6,7 @@ import {
 import { useApp } from '../../context/SupabaseAppContext';
 import { useAuth } from '../../context/AuthContext';
 import { swalConfig } from '../../lib/sweetAlert';
+import { summarizeExpiryRisks } from '../../lib/expiryWaste';
 
 interface HeaderProps {
   currentView: string;
@@ -45,7 +46,17 @@ export function Header({ currentView, onViewChange }: HeaderProps) {
   const lowStockProducts = state.products.filter(
     product => product.trackInventory !== false && product.stock <= product.minStock
   );
+  const expirySummary = summarizeExpiryRisks(state.products);
   const notifications = [
+    ...expirySummary.riskyProducts
+      .filter(risk => risk.status === 'expired' || risk.status === 'expires_today' || risk.status === 'near_expiry')
+      .slice(0, 5)
+      .map(risk => ({
+        id: `expiry-${risk.product.id}`,
+        title: risk.status === 'expired' ? 'Expired stock alert' : 'Expiry risk alert',
+        message: `${risk.product.name}${risk.earliestBatch ? ` batch ${risk.earliestBatch.batchNumber}` : ''} ${risk.status === 'expired' ? 'has expired' : `expires in ${risk.daysUntilExpiry} day${risk.daysUntilExpiry === 1 ? '' : 's'}`}.`,
+        tone: 'danger' as const,
+      })),
     ...lowStockProducts.slice(0, 5).map(product => ({
       id: `low-stock-${product.id}`,
       title: 'Low stock alert',

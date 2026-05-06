@@ -32,6 +32,50 @@ export interface ProductBatch {
   supplierInfo?: string;
 }
 
+export type ExpiryStatus = 'expired' | 'expires_today' | 'near_expiry' | 'watchlist' | 'healthy' | 'not_tracked';
+export type WasteReason = 'expired' | 'spoiled' | 'damaged' | 'returned' | 'overproduction' | 'other';
+
+export interface ExpiryRiskSummary {
+  product: Product;
+  status: ExpiryStatus;
+  daysUntilExpiry: number | null;
+  earliestBatch?: ProductBatch;
+  atRiskQuantity: number;
+  atRiskValue: number;
+  urgency: 'none' | 'low' | 'medium' | 'high' | 'critical';
+  suggestedAction: string;
+  fefoRecommendation: string;
+}
+
+export interface WasteReductionSuggestion {
+  id: string;
+  productId: string;
+  productName: string;
+  batchId?: string;
+  batchNumber?: string;
+  type: 'fefo' | 'discount' | 'deal' | 'recipe' | 'record_waste';
+  urgency: 'low' | 'medium' | 'high' | 'critical';
+  title: string;
+  description: string;
+}
+
+export interface WasteRecord {
+  id: string;
+  productId: string;
+  productName: string;
+  batchId?: string;
+  batchNumber?: string;
+  quantity: number;
+  reason: WasteReason;
+  estimatedLoss: number;
+  note?: string;
+  recordedBy?: string;
+  recordedByName?: string;
+  recordedAt: Date;
+  createdAt: Date;
+  updatedAt?: Date;
+}
+
 export interface DealItem {
   productId: string;
   quantity: number;
@@ -52,6 +96,16 @@ export interface Deal {
   active: boolean;
   createdAt: Date;
   updatedAt?: Date;
+}
+
+export interface DealInitialData {
+  name?: string;
+  description?: string;
+  price?: string;
+  items?: DealItem[];
+  validFrom?: string;
+  validTo?: string;
+  active?: boolean;
 }
 
 export interface Customer {
@@ -114,6 +168,17 @@ export interface DiscountCondition {
   value: any;
   operator?: 'equals' | 'greater_than' | 'less_than' | 'in_array';
   minQuantity?: number; // For specific_products condition - minimum quantity required
+}
+
+export interface DiscountInitialData {
+  name?: string;
+  description?: string;
+  type?: 'percentage' | 'fixed' | 'free_gift';
+  value?: string;
+  validFrom?: string;
+  validTo?: string;
+  conditions?: DiscountCondition[];
+  active?: boolean;
 }
 
 export interface CardDetails {
