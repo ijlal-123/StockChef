@@ -22,6 +22,15 @@ export interface Product {
   trackInventory?: boolean; // Whether to track and manage inventory for this product
 }
 
+export interface Category {
+  id: string;
+  name: string;
+  description: string;
+  active: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface ProductBatch {
   id: string;
   batchNumber: string;

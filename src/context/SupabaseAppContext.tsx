@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useReducer, useEffect, useState } from 'react';
 import {
-  Product, Customer, Sale, User, Discount, CartItem, AppSettings, SalesTab, DiscountCondition, Deal, WasteRecord
+  Product, Customer, Sale, User, Discount, CartItem, AppSettings, SalesTab, DiscountCondition, Deal, WasteRecord, Category
 } from '../types';
 import { useAuth } from './AuthContext';
 import {
@@ -12,11 +12,13 @@ import {
   settingsService,
   usersService,
   salesTabsService,
-  wasteRecordsService
+  wasteRecordsService,
+  categoriesService
 } from '../lib/services';
 
 interface AppState {
   products: Product[];
+  categories: Category[];
   customers: Customer[];
   sales: Sale[];
   users: User[];
@@ -40,6 +42,9 @@ type AppAction =
   | { type: 'ADD_PRODUCT'; payload: Product }
   | { type: 'UPDATE_PRODUCT'; payload: Product }
   | { type: 'DELETE_PRODUCT'; payload: string }
+  | { type: 'SET_CATEGORIES'; payload: Category[] }
+  | { type: 'ADD_CATEGORY'; payload: Category }
+  | { type: 'UPDATE_CATEGORY'; payload: Category }
   | { type: 'SET_CUSTOMERS'; payload: Customer[] }
   | { type: 'ADD_CUSTOMER'; payload: Customer }
   | { type: 'UPDATE_CUSTOMER'; payload: Customer }
@@ -77,6 +82,7 @@ type AppAction =
 
 const initialState: AppState = {
   products: [],
+  categories: [],
   customers: [],
   sales: [],
   users: [],
@@ -125,6 +131,18 @@ function appReducer(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         products: state.products.filter(p => p.id !== action.payload),
+      };
+    case 'SET_CATEGORIES':
+      return { ...state, categories: action.payload };
+    case 'ADD_CATEGORY':
+      return { ...state, categories: [...state.categories, action.payload].sort((a, b) => a.name.localeCompare(b.name)) };
+    case 'UPDATE_CATEGORY':
+      return {
+        ...state,
+        categories: state.categories
+          .map(category => category.id === action.payload.id ? action.payload : category)
+          .filter(category => category.active)
+          .sort((a, b) => a.name.localeCompare(b.name)),
       };
     case 'SET_CUSTOMERS':
       return { ...state, customers: action.payload };
@@ -283,6 +301,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } else if (!user) {
       // Reset state when user logs out
       dispatch({ type: 'SET_PRODUCTS', payload: [] });
+      dispatch({ type: 'SET_CATEGORIES', payload: [] });
       dispatch({ type: 'SET_CUSTOMERS', payload: [] });
       dispatch({ type: 'SET_SALES', payload: [] });
       dispatch({ type: 'SET_USERS', payload: [] });
@@ -309,6 +328,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // Load all data in parallel
       const [
         products,
+        categories,
         customers,
         sales,
         discounts,
@@ -319,6 +339,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         wasteRecords
       ] = await Promise.all([
         productsService.getAll(),
+        categoriesService.getAll(),
         customersService.getAll(),
         salesService.getAll(),
         discountsService.getAll(),
@@ -329,7 +350,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         wasteRecordsService.getAll()
       ]);
 
+      const seededCategories = await categoriesService.seedFromProducts(products, categories);
+
       dispatch({ type: 'SET_PRODUCTS', payload: products });
+      dispatch({ type: 'SET_CATEGORIES', payload: seededCategories });
       dispatch({ type: 'SET_CUSTOMERS', payload: customers });
       dispatch({ type: 'SET_SALES', payload: sales });
       dispatch({ type: 'SET_DISCOUNTS', payload: discounts });

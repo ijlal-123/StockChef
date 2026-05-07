@@ -553,18 +553,8 @@ INSERT INTO app_settings (
     1000
 ) ON CONFLICT DO NOTHING;
 
--- Insert default categories
-INSERT INTO categories (name, description) VALUES
-    ('Electronics', 'Electronic devices and accessories'),
-    ('Clothing', 'Apparel and fashion items'),
-    ('Food & Beverage', 'Food and drink products'),
-    ('Home & Garden', 'Home improvement and garden supplies'),
-    ('Books & Media', 'Books, magazines, and media content'),
-    ('Health & Beauty', 'Healthcare and beauty products'),
-    ('Sports & Outdoors', 'Sports equipment and outdoor gear'),
-    ('Automotive', 'Car parts and automotive supplies'),
-    ('General', 'General merchandise')
-ON CONFLICT (name) DO NOTHING;
+-- Categories are managed from Inventory > Add/Edit Category.
+-- Product categories are seeded from existing products on app load.
 
 -- Insert sample discount templates
 INSERT INTO discounts (

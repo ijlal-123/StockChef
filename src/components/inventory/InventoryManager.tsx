@@ -1,8 +1,9 @@
-import { Fragment, useMemo, useState } from 'react';
-import { Plus, Search, Edit, Trash2, Package, AlertTriangle, TrendingUp, TrendingDown, CalendarDays, ChevronDown, ChevronRight, Percent, Gift, ClipboardList } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Plus, Search, Edit, Trash2, Package, AlertTriangle, TrendingUp, TrendingDown, CalendarDays, ChevronDown, ChevronRight, Percent, Gift, ClipboardList, Tags } from 'lucide-react';
 import { DealInitialData, DiscountInitialData, ExpiryStatus, Product, ProductBatch } from '../../types';
 import { useApp } from '../../context/SupabaseAppContext';
 import { ProductModal } from './ProductModal';
+import { CategoryModal } from './CategoryModal';
 import { RecordWasteModal } from './RecordWasteModal';
 import { DiscountModal } from '../discounts/DiscountModal';
 import { DealModal } from '../discounts/DealModal';
@@ -16,6 +17,7 @@ export function InventoryManager() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [showProductModal, setShowProductModal] = useState(false);
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [sortBy, setSortBy] = useState<'name' | 'stock' | 'price' | 'expiry'>('name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
@@ -28,7 +30,13 @@ export function InventoryManager() {
   const [showDiscountModal, setShowDiscountModal] = useState(false);
   const [showDealModal, setShowDealModal] = useState(false);
 
-  const categories = ['All', ...Array.from(new Set(state.products.map((p: Product) => p.category)))];
+  const categories = useMemo(() => ['All', ...state.categories.map(category => category.name)], [state.categories]);
+
+  useEffect(() => {
+    if (selectedCategory !== 'All' && !categories.includes(selectedCategory)) {
+      setSelectedCategory('All');
+    }
+  }, [categories, selectedCategory]);
 
   const expirySummary = useMemo(() => summarizeExpiryRisks(state.products), [state.products]);
   const riskByProductId = useMemo(() => new Map(
@@ -114,6 +122,11 @@ export function InventoryManager() {
     setShowProductModal(true);
   };
 
+  const handleManageCategories = () => {
+    if (!canEditInventory) return;
+    setShowCategoryModal(true);
+  };
+
   const handleRecordWaste = (product: Product, batch?: ProductBatch) => {
     if (!canEditInventory) return;
     setWasteProduct(product);
@@ -181,13 +194,22 @@ export function InventoryManager() {
         </div>
         
         {canEditInventory && (
-          <button
-            onClick={handleAddProduct}
-            className="btn btn-primary btn-lg"
-          >
-            <Plus className="h-5 w-5" />
-            <span>Add Product</span>
-          </button>
+          <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
+            <button
+              onClick={handleManageCategories}
+              className="btn btn-secondary btn-lg"
+            >
+              <Tags className="h-5 w-5" />
+              <span>Add/Edit Category</span>
+            </button>
+            <button
+              onClick={handleAddProduct}
+              className="btn btn-primary btn-lg"
+            >
+              <Plus className="h-5 w-5" />
+              <span>Add Product</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -561,6 +583,12 @@ export function InventoryManager() {
           isOpen={showProductModal}
           onClose={() => setShowProductModal(false)}
           product={editingProduct}
+        />
+      )}
+      {canEditInventory && (
+        <CategoryModal
+          isOpen={showCategoryModal}
+          onClose={() => setShowCategoryModal(false)}
         />
       )}
       <RecordWasteModal

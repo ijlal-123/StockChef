@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { X, Scale } from 'lucide-react';
 import { Product, ProductBatch } from '../../types';
 import { useApp } from '../../context/SupabaseAppContext';
@@ -11,7 +11,8 @@ interface ProductModalProps {
 }
 
 export function ProductModal({ isOpen, onClose, product }: ProductModalProps) {
-  const { dispatch } = useApp();
+  const { state, dispatch } = useApp();
+  const categoryNames = useMemo(() => state.categories.map(category => category.name), [state.categories]);
   
   const [formData, setFormData] = useState({
     name: '',
@@ -64,7 +65,7 @@ export function ProductModal({ isOpen, onClose, product }: ProductModalProps) {
         cost: '',
         stock: '',
         minStock: '',
-        category: '',
+        category: categoryNames[0] || '',
         description: '',
         taxable: true,
         active: true,
@@ -76,7 +77,7 @@ export function ProductModal({ isOpen, onClose, product }: ProductModalProps) {
       });
       setBatches([]);
     }
-  }, [product]);
+  }, [product, categoryNames]);
 
   if (!isOpen) return null;
 
@@ -92,10 +93,20 @@ export function ProductModal({ isOpen, onClose, product }: ProductModalProps) {
       return;
     }
 
-    if (!formData.category.trim()) {
+    if (categoryNames.length === 0) {
       await Swal.fire({
         title: 'Error!',
-        text: 'Please enter a category',
+        text: 'Please create a category before adding products.',
+        icon: 'error',
+        confirmButtonText: 'OK'
+      });
+      return;
+    }
+
+    if (!categoryNames.includes(formData.category)) {
+      await Swal.fire({
+        title: 'Error!',
+        text: 'Please choose one of the defined categories.',
         icon: 'error',
         confirmButtonText: 'OK'
       });
@@ -307,15 +318,22 @@ export function ProductModal({ isOpen, onClose, product }: ProductModalProps) {
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Category *
                 </label>
-                <input
-                  type="text"
+                <select
                   name="category"
                   value={formData.category}
                   onChange={handleChange}
                   required
-                  className="input"
-                  placeholder="Enter category"
-                />
+                  className="select"
+                  disabled={categoryNames.length === 0}
+                >
+                  {categoryNames.length === 0 ? (
+                    <option value="">Create a category first</option>
+                  ) : (
+                    categoryNames.map(category => (
+                      <option key={category} value={category}>{category}</option>
+                    ))
+                  )}
+                </select>
               </div>
 
               <div>

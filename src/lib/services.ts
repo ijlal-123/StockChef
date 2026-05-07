@@ -1,5 +1,142 @@
 import { supabase } from './supabase'
-import { Product, Customer, Sale, Discount, User, AppSettings, SalesTab, Deal, DealItem, WasteRecord } from '../types'
+import { Product, Customer, Sale, Discount, User, AppSettings, SalesTab, Deal, DealItem, WasteRecord, Category } from '../types'
+
+type CategoryRow = {
+  id: string
+  name: string
+  description: string | null
+  active: boolean | null
+  created_at: string
+  updated_at: string
+}
+
+export function normalizeCategoryName(name: string): string {
+  return name.trim().toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+const mapCategory = (category: CategoryRow): Category => ({
+  id: category.id,
+  name: category.name,
+  description: category.description || '',
+  active: category.active ?? true,
+  createdAt: new Date(category.created_at),
+  updatedAt: new Date(category.updated_at)
+})
+
+// Categories Service
+export const categoriesService = {
+  async getAll(): Promise<Category[]> {
+    const { data, error } = await supabase
+      .from('categories')
+      .select('*')
+      .eq('active', true)
+      .order('name')
+
+    if (error) throw error
+
+    return (data || []).map(mapCategory)
+  },
+
+  async create(category: Omit<Category, 'id' | 'createdAt' | 'updatedAt'>): Promise<Category> {
+    const categories = await this.getAll()
+    const normalizedName = normalizeCategoryName(category.name)
+    const duplicate = categories.find(item => normalizeCategoryName(item.name) === normalizedName)
+
+    if (duplicate) {
+      throw new Error(`Category "${duplicate.name}" already exists.`)
+    }
+
+    const { data, error } = await supabase
+      .from('categories')
+      .insert({
+        name: category.name.trim(),
+        description: category.description,
+        active: category.active
+      })
+      .select()
+      .single()
+
+    if (error) throw error
+
+    return mapCategory(data)
+  },
+
+  async update(id: string, category: Partial<Category>): Promise<Category> {
+    const { data, error } = await supabase
+      .from('categories')
+      .update({
+        name: category.name?.trim(),
+        description: category.description,
+        active: category.active,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id)
+      .select()
+      .single()
+
+    if (error) throw error
+
+    return mapCategory(data)
+  },
+
+  async renameAndUpdateProducts(category: Category, newName: string): Promise<{ categories: Category[]; products: Product[] }> {
+    const trimmedName = newName.trim()
+    if (!trimmedName) {
+      throw new Error('Please enter a category name.')
+    }
+
+    const categories = await this.getAll()
+    const normalizedName = normalizeCategoryName(trimmedName)
+    const existingCategory = categories.find(item =>
+      item.id !== category.id && normalizeCategoryName(item.name) === normalizedName
+    )
+
+    const targetName = existingCategory?.name || trimmedName
+
+    const { error: productsError } = await supabase
+      .from('products')
+      .update({ category: targetName, updated_at: new Date().toISOString() })
+      .eq('category', category.name)
+
+    if (productsError) throw productsError
+
+    if (existingCategory) {
+      await this.update(category.id, { active: false })
+    } else {
+      await this.update(category.id, { name: trimmedName })
+    }
+
+    const [updatedCategories, updatedProducts] = await Promise.all([
+      this.getAll(),
+      productsService.getAll()
+    ])
+
+    return { categories: updatedCategories, products: updatedProducts }
+  },
+
+  async seedFromProducts(products: Product[], categories: Category[] = []): Promise<Category[]> {
+    const currentCategories = categories.length > 0 ? categories : await this.getAll()
+    const existingNames = new Set(currentCategories.map(category => category.name.trim()))
+    const categoriesToCreate = Array.from(
+      new Map(
+        products
+          .map(product => product.category.trim())
+          .filter(Boolean)
+          .map(name => [name, name])
+      ).values()
+    ).filter(name => !existingNames.has(name))
+
+    if (categoriesToCreate.length > 0) {
+      const { error } = await supabase
+        .from('categories')
+        .insert(categoriesToCreate.map(name => ({ name, active: true })))
+
+      if (error) throw error
+    }
+
+    return this.getAll()
+  }
+}
 
 // Products Service
 export const productsService = {
