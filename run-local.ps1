@@ -72,7 +72,7 @@ if (!(Test-Path (Join-Path $ProjectRoot "node_modules"))) {
   }
 }
 
-Write-Host "Starting Nextera POS at http://${HostAddress}:$Port"
+Write-Host "Starting StockChef POS at http://${HostAddress}:$Port"
 Write-Host "Press Ctrl+C to stop the server."
 & $npm.File @($npm.ArgsPrefix + @("run", "dev", "--", "--host", $HostAddress, "--port", "$Port"))
 exit $LASTEXITCODE

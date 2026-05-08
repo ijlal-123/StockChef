@@ -25,6 +25,36 @@ function getItemProductRevenue(item: CartItem, product: Product): number {
   return item.product.id === product.id ? item.subtotal : 0;
 }
 
+type PieLabelProps = {
+  cx?: number | string;
+  cy?: number | string;
+  midAngle?: number;
+  outerRadius?: number | string;
+  percent?: number;
+  name?: string;
+  value?: number;
+};
+
+const RADIAN = Math.PI / 180;
+
+function renderPieLabel({ cx, cy, midAngle = 0, outerRadius = 0, percent = 0, name = '', value = 0 }: PieLabelProps) {
+  if (!value || percent < 0.01) return null;
+
+  const centerX = Number(cx);
+  const centerY = Number(cy);
+  const radius = Number(outerRadius) + 24;
+  const x = centerX + radius * Math.cos(-midAngle * RADIAN);
+  const y = centerY + radius * Math.sin(-midAngle * RADIAN);
+  const anchor = x >= centerX ? 'start' : 'end';
+  const label = name.length > 18 ? `${name.slice(0, 16)}...` : name;
+
+  return (
+    <text x={x} y={y} fill="currentColor" textAnchor={anchor} dominantBaseline="central" fontSize={12}>
+      {`${label} ${(percent * 100).toFixed(0)}%`}
+    </text>
+  );
+}
+
 export function ReportsManager() {
   const { state } = useApp();
   const [dateRange, setDateRange] = useState('7');
@@ -299,7 +329,7 @@ export function ReportsManager() {
     return Object.values(byProduct).sort((a, b) => b.loss - a.loss).slice(0, 10);
   }, [filteredWasteRecords]);
 
-  const COLORS = ['#2563EB', '#059669', '#D97706', '#DC2626', '#7C3AED', '#EC4899'];
+  const COLORS = ['#4F7D5A', '#2F8A4C', '#D99A2B', '#C2412D', '#C86B4A', '#A73657'];
 
   const escapeCsvValue = (value: string | number | boolean) => {
     const stringValue = String(value);
@@ -690,17 +720,17 @@ export function ReportsManager() {
             </h3>
             <ResponsiveContainer width="100%" height={300}>
               <LineChart data={salesData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                <XAxis dataKey="date" stroke="#6b7280" fontSize={12} />
-                <YAxis stroke="#6b7280" fontSize={12} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E8DED1" />
+                <XAxis dataKey="date" stroke="#6F655C" fontSize={12} />
+                <YAxis stroke="#6F655C" fontSize={12} />
                 <Tooltip 
                   formatter={(value: unknown, name: string) => [
                     name === 'sales' ? `${state.settings.currency} ${Number(value).toFixed(2)}` : Number(value),
                     name === 'sales' ? 'Sales' : 'Transactions'
                   ]}
                   contentStyle={{
-                    backgroundColor: 'white',
-                    border: '1px solid #e5e7eb',
+                    backgroundColor: '#FFFDF8',
+                    border: '1px solid #E8DED1',
                     borderRadius: '12px',
                     boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
                   }}
@@ -709,20 +739,20 @@ export function ReportsManager() {
                 <Line 
                   type="monotone" 
                   dataKey="sales" 
-                  stroke="#2563EB" 
+                  stroke="#4F7D5A"
                   strokeWidth={3} 
                   name="Sales"
-                  dot={{ fill: '#2563EB', strokeWidth: 2, r: 4 }}
-                  activeDot={{ r: 6, stroke: '#2563EB', strokeWidth: 2 }}
+                  dot={{ fill: '#4F7D5A', strokeWidth: 2, r: 4 }}
+                  activeDot={{ r: 6, stroke: '#4F7D5A', strokeWidth: 2 }}
                 />
                 <Line 
                   type="monotone" 
                   dataKey="transactions" 
-                  stroke="#059669" 
+                  stroke="#2F8A4C"
                   strokeWidth={3} 
                   name="Transactions"
-                  dot={{ fill: '#059669', strokeWidth: 2, r: 4 }}
-                  activeDot={{ r: 6, stroke: '#059669', strokeWidth: 2 }}
+                  dot={{ fill: '#2F8A4C', strokeWidth: 2, r: 4 }}
+                  activeDot={{ r: 6, stroke: '#2F8A4C', strokeWidth: 2 }}
                 />
               </LineChart>
             </ResponsiveContainer>
@@ -741,9 +771,9 @@ export function ReportsManager() {
                   cx="50%"
                   cy="50%"
                   labelLine={false}
-                  label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  label={renderPieLabel}
                   outerRadius={100}
-                  fill="#8884d8"
+                  fill="#C86B4A"
                   dataKey="value"
                 >
                   {categoryData.map((_, index) => (
@@ -753,8 +783,8 @@ export function ReportsManager() {
                 <Tooltip 
                   formatter={(value: unknown) => [`${state.settings.currency} ${Number(value).toFixed(2)}`, 'Revenue']}
                   contentStyle={{
-                    backgroundColor: 'white',
-                    border: '1px solid #e5e7eb',
+                    backgroundColor: '#FFFDF8',
+                    border: '1px solid #E8DED1',
                     borderRadius: '12px',
                     boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
                   }}
@@ -779,17 +809,17 @@ export function ReportsManager() {
                 spending: customer.totalSpent,
                 transactions: customer.totalTransactions
               }))}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                <XAxis dataKey="name" stroke="#6b7280" fontSize={12} />
-                <YAxis stroke="#6b7280" fontSize={12} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E8DED1" />
+                <XAxis dataKey="name" stroke="#6F655C" fontSize={12} />
+                <YAxis stroke="#6F655C" fontSize={12} />
                 <Tooltip 
                   formatter={(value: unknown, name: string) => [
                     name === 'spending' ? `${state.settings.currency} ${Number(value).toFixed(2)}` : Number(value),
                     name === 'spending' ? 'Total Spent' : 'Transactions'
                   ]}
                   contentStyle={{
-                    backgroundColor: 'white',
-                    border: '1px solid #e5e7eb',
+                    backgroundColor: '#FFFDF8',
+                    border: '1px solid #E8DED1',
                     borderRadius: '12px',
                     boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
                   }}
@@ -798,11 +828,11 @@ export function ReportsManager() {
                 <Line 
                   type="monotone" 
                   dataKey="spending" 
-                  stroke="#2563EB" 
+                  stroke="#4F7D5A"
                   strokeWidth={3} 
                   name="Total Spent"
-                  dot={{ fill: '#2563EB', strokeWidth: 2, r: 4 }}
-                  activeDot={{ r: 6, stroke: '#2563EB', strokeWidth: 2 }}
+                  dot={{ fill: '#4F7D5A', strokeWidth: 2, r: 4 }}
+                  activeDot={{ r: 6, stroke: '#4F7D5A', strokeWidth: 2 }}
                 />
               </LineChart>
             </ResponsiveContainer>
@@ -829,20 +859,20 @@ export function ReportsManager() {
                   cx="50%"
                   cy="50%"
                   labelLine={false}
-                  label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  label={renderPieLabel}
                   outerRadius={100}
-                  fill="#8884d8"
+                  fill="#C86B4A"
                   dataKey="value"
                 >
-                  <Cell fill="#059669" />
-                  <Cell fill="#D97706" />
-                  <Cell fill="#DC2626" />
+                  <Cell fill="#2F8A4C" />
+                  <Cell fill="#D99A2B" />
+                  <Cell fill="#C2412D" />
                 </Pie>
                 <Tooltip 
                   formatter={(value: unknown) => [Number(value), 'Products']}
                   contentStyle={{
-                    backgroundColor: 'white',
-                    border: '1px solid #e5e7eb',
+                    backgroundColor: '#FFFDF8',
+                    border: '1px solid #E8DED1',
                     borderRadius: '12px',
                     boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
                   }}
@@ -869,9 +899,9 @@ export function ReportsManager() {
                   cx="50%"
                   cy="50%"
                   labelLine={false}
-                  label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  label={renderPieLabel}
                   outerRadius={100}
-                  fill="#8884d8"
+                  fill="#C86B4A"
                   dataKey="value"
                 >
                   {categoryData.map((_, index) => (
@@ -881,8 +911,8 @@ export function ReportsManager() {
                 <Tooltip 
                   formatter={(value: unknown) => [`${state.settings.currency} ${Number(value).toFixed(2)}`, 'Stock Value']}
                   contentStyle={{
-                    backgroundColor: 'white',
-                    border: '1px solid #e5e7eb',
+                    backgroundColor: '#FFFDF8',
+                    border: '1px solid #E8DED1',
                     borderRadius: '12px',
                     boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
                   }}
@@ -902,24 +932,24 @@ export function ReportsManager() {
             </h3>
             <ResponsiveContainer width="100%" height={300}>
               <LineChart data={wasteTrendData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                <XAxis dataKey="date" stroke="#6b7280" fontSize={12} />
-                <YAxis stroke="#6b7280" fontSize={12} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E8DED1" />
+                <XAxis dataKey="date" stroke="#6F655C" fontSize={12} />
+                <YAxis stroke="#6F655C" fontSize={12} />
                 <Tooltip
                   formatter={(value: unknown, name: string) => [
                     name === 'loss' ? `${state.settings.currency} ${Number(value).toFixed(2)}` : Number(value),
                     name === 'loss' ? 'Loss' : 'Quantity'
                   ]}
                   contentStyle={{
-                    backgroundColor: 'white',
-                    border: '1px solid #e5e7eb',
+                    backgroundColor: '#FFFDF8',
+                    border: '1px solid #E8DED1',
                     borderRadius: '12px',
                     boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
                   }}
                 />
                 <Legend />
-                <Line type="monotone" dataKey="loss" stroke="#DC2626" strokeWidth={3} name="Loss" />
-                <Line type="monotone" dataKey="quantity" stroke="#D97706" strokeWidth={3} name="Quantity" />
+                <Line type="monotone" dataKey="loss" stroke="#C2412D" strokeWidth={3} name="Loss" />
+                <Line type="monotone" dataKey="quantity" stroke="#D99A2B" strokeWidth={3} name="Quantity" />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -936,9 +966,9 @@ export function ReportsManager() {
                   cx="50%"
                   cy="50%"
                   labelLine={false}
-                  label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  label={renderPieLabel}
                   outerRadius={100}
-                  fill="#8884d8"
+                  fill="#C86B4A"
                   dataKey="value"
                 >
                   {wasteByReasonData.map((_, index) => (
@@ -948,8 +978,8 @@ export function ReportsManager() {
                 <Tooltip
                   formatter={(value: unknown) => [Number(value), 'Quantity']}
                   contentStyle={{
-                    backgroundColor: 'white',
-                    border: '1px solid #e5e7eb',
+                    backgroundColor: '#FFFDF8',
+                    border: '1px solid #E8DED1',
                     borderRadius: '12px',
                     boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
                   }}

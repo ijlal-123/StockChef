@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { evaluateDemandModel, formatDemandEvaluationSummary } from './xgboostDemandEvaluation';
 import { parseTrainingDatasetCsvText } from './xgboostDemandModel';
 
-const DEFAULT_EVALUATION_CSV = 'nextera-demand-training-dataset-2026-05-04.csv';
+const DEFAULT_EVALUATION_CSV = 'stockchef-demand-training-dataset-2026-05-04.csv';
 
 function getEvaluationCsvPath() {
   return process.env.DEMAND_EVAL_CSV
@@ -12,12 +12,12 @@ function getEvaluationCsvPath() {
     : resolve(DEFAULT_EVALUATION_CSV);
 }
 
-describe('real Nextera demand model evaluation', () => {
+describe('real StockChef demand model evaluation', () => {
   it('trains on historical rows and stays within the initial holdout WMAPE guardrail', async () => {
     const csvPath = getEvaluationCsvPath();
 
     if (!existsSync(csvPath)) {
-      throw new Error(`Demand evaluation CSV was not found at ${csvPath}. Set DEMAND_EVAL_CSV to a Nextera demand training export.`);
+      throw new Error(`Demand evaluation CSV was not found at ${csvPath}. Set DEMAND_EVAL_CSV to a StockChef demand training export.`);
     }
 
     const rows = parseTrainingDatasetCsvText(readFileSync(csvPath, 'utf8'));

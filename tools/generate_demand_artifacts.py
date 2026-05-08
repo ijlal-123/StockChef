@@ -10,9 +10,9 @@ from pathlib import Path
 
 OUTPUT_DATE = "2026-05-04"
 ROOT = Path(__file__).resolve().parents[1]
-TRAINING_PATH = ROOT / f"nextera-demand-training-dataset-large-{OUTPUT_DATE}.csv"
+TRAINING_PATH = ROOT / f"stockchef-demand-training-dataset-large-{OUTPUT_DATE}.csv"
 INVENTORY_PATH = ROOT / f"pos-inventory-report-ai-large-{OUTPUT_DATE}.csv"
-EVALUATION_MATRIX_PATH = ROOT / f"nextera-xgboost-evaluation-matrix-{OUTPUT_DATE}.csv"
+EVALUATION_MATRIX_PATH = ROOT / f"stockchef-xgboost-evaluation-matrix-{OUTPUT_DATE}.csv"
 
 
 @dataclass(frozen=True)

@@ -50,7 +50,7 @@ import {
 } from '../../lib/predictionPersistence';
 
 const PERIOD_PRESETS = [7, 14, 30, 60, 90];
-const COLORS = ['#2563EB', '#059669', '#D97706', '#DC2626', '#7C3AED', '#EC4899'];
+const COLORS = ['#4F7D5A', '#2F8A4C', '#D99A2B', '#C2412D', '#C86B4A', '#A73657'];
 const PREDICTION_STEPS = [
   'Reading inventory report',
   'Loading local XGBoost model',
@@ -58,6 +58,36 @@ const PREDICTION_STEPS = [
   'Running on-device prediction',
   'Calculating stock risk',
 ];
+
+type PieLabelProps = {
+  cx?: number | string;
+  cy?: number | string;
+  midAngle?: number;
+  outerRadius?: number | string;
+  percent?: number;
+  name?: string;
+  value?: number;
+};
+
+const RADIAN = Math.PI / 180;
+
+function renderPieLabel({ cx, cy, midAngle = 0, outerRadius = 0, percent = 0, name = '', value = 0 }: PieLabelProps) {
+  if (!value || percent < 0.01) return null;
+
+  const centerX = Number(cx);
+  const centerY = Number(cy);
+  const radius = Number(outerRadius) + 24;
+  const x = centerX + radius * Math.cos(-midAngle * RADIAN);
+  const y = centerY + radius * Math.sin(-midAngle * RADIAN);
+  const anchor = x >= centerX ? 'start' : 'end';
+  const label = name.length > 18 ? `${name.slice(0, 16)}...` : name;
+
+  return (
+    <text x={x} y={y} fill="currentColor" textAnchor={anchor} dominantBaseline="central" fontSize={12}>
+      {`${label} ${(percent * 100).toFixed(0)}%`}
+    </text>
+  );
+}
 
 export function PredictionManager() {
   const { state } = useApp();
@@ -190,7 +220,7 @@ export function PredictionManager() {
 
   const handleTrainFromSales = () => {
     const rows = buildTrainingRowsFromSales(state.sales);
-    void trainFromRows(rows, 'Nextera sales history');
+    void trainFromRows(rows, 'StockChef sales history');
   };
 
   const handleTrainingDatasetChange = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -230,7 +260,7 @@ export function PredictionManager() {
     const dataUri = `data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`;
     const linkElement = document.createElement('a');
     linkElement.setAttribute('href', dataUri);
-    linkElement.setAttribute('download', `nextera-demand-training-dataset-${format(new Date(), 'yyyy-MM-dd')}.csv`);
+    linkElement.setAttribute('download', `stockchef-demand-training-dataset-${format(new Date(), 'yyyy-MM-dd')}.csv`);
     linkElement.click();
   };
 
@@ -435,7 +465,7 @@ export function PredictionManager() {
               <Database className="h-5 w-5 mr-2 text-blue-600" />
               Model Training
             </h2>
-            <p className="text-sm text-gray-600 mt-1">Train once from sales history or a product-level Nextera training dataset. The model is stored locally on this device.</p>
+            <p className="text-sm text-gray-600 mt-1">Train once from sales history or a product-level StockChef training dataset. The model is stored locally on this device.</p>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2">
@@ -486,7 +516,7 @@ export function PredictionManager() {
 
         {!storedModel && (
           <div className="rounded-xl bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
-            Train from current Nextera sales first. If there is not enough local history, upload a product-level training dataset with the exported Nextera format.
+            Train from current StockChef sales first. If there is not enough local history, upload a product-level training dataset with the exported StockChef format.
           </div>
         )}
 
@@ -765,13 +795,13 @@ export function PredictionManager() {
               </h3>
               <ResponsiveContainer width="100%" height={320}>
                 <BarChart data={topForecastItems}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                  <XAxis dataKey="name" stroke="#6b7280" fontSize={12} />
-                  <YAxis stroke="#6b7280" fontSize={12} />
-                  <Tooltip contentStyle={{ backgroundColor: 'white', border: '1px solid #e5e7eb', borderRadius: '12px' }} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E8DED1" />
+                  <XAxis dataKey="name" stroke="#6F655C" fontSize={12} />
+                  <YAxis stroke="#6F655C" fontSize={12} />
+                  <Tooltip contentStyle={{ backgroundColor: '#FFFDF8', border: '1px solid #E8DED1', borderRadius: '12px' }} />
                   <Legend />
-                  <Bar dataKey="demand" fill="#2563EB" name="Forecast Demand" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="restock" fill="#D97706" name="Restock Needed" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="demand" fill="#4F7D5A" name="Forecast Demand" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="restock" fill="#D99A2B" name="Restock Needed" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -783,13 +813,13 @@ export function PredictionManager() {
               </h3>
               <ResponsiveContainer width="100%" height={320}>
                 <BarChart data={stockRiskData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                  <XAxis dataKey="name" stroke="#6b7280" fontSize={12} />
-                  <YAxis stroke="#6b7280" fontSize={12} />
-                  <Tooltip contentStyle={{ backgroundColor: 'white', border: '1px solid #e5e7eb', borderRadius: '12px' }} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E8DED1" />
+                  <XAxis dataKey="name" stroke="#6F655C" fontSize={12} />
+                  <YAxis stroke="#6F655C" fontSize={12} />
+                  <Tooltip contentStyle={{ backgroundColor: '#FFFDF8', border: '1px solid #E8DED1', borderRadius: '12px' }} />
                   <Legend />
-                  <Bar dataKey="current" fill="#059669" name="Current Stock" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="projected" fill="#DC2626" name="Projected Stock" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="current" fill="#2F8A4C" name="Current Stock" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="projected" fill="#C2412D" name="Projected Stock" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -806,9 +836,9 @@ export function PredictionManager() {
                     cx="50%"
                     cy="50%"
                     labelLine={false}
-                    label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                    label={renderPieLabel}
                     outerRadius={110}
-                    fill="#8884d8"
+                    fill="#C86B4A"
                     dataKey="value"
                   >
                     {categoryDemandData.map((_, index) => (
@@ -817,7 +847,7 @@ export function PredictionManager() {
                   </Pie>
                   <Tooltip
                     formatter={(value: number) => [value, 'Forecast Demand']}
-                    contentStyle={{ backgroundColor: 'white', border: '1px solid #e5e7eb', borderRadius: '12px' }}
+                    contentStyle={{ backgroundColor: '#FFFDF8', border: '1px solid #E8DED1', borderRadius: '12px' }}
                   />
                 </PieChart>
               </ResponsiveContainer>

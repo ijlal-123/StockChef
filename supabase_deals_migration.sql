@@ -1,4 +1,4 @@
--- Adds fixed-price inventory deals for existing Nextera POS databases.
+-- Adds fixed-price inventory deals for existing StockChef POS databases.
 
 CREATE TABLE IF NOT EXISTS deals (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

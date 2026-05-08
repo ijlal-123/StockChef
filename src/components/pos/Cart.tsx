@@ -173,7 +173,7 @@ export function Cart({ onCheckout, onSaveDraft }: CartProps) {
       {/* Cart Items */}
       <div className="flex-1 min-h-0 overflow-y-auto p-4 lg:p-6 space-y-4" style={{
         scrollbarWidth: 'thin',
-        scrollbarColor: '#d1d5db #f3f4f6'
+        scrollbarColor: '#d6c7b8 #f3eadf'
       }}>
         {state.cart.length === 0 ? (
           <div className="text-center py-12">

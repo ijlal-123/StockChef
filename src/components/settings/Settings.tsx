@@ -72,7 +72,7 @@ export function Settings() {
     }
     
     try {
-      swalConfig.loading('Saving settings...');
+      swalConfig.loadingToast('Saving settings...');
       const { settingsService } = await import('../../lib/services');
       const updatedSettings = {
         ...formData,

@@ -1,5 +1,5 @@
 -- ================================================================
--- NEXTERA POS - WASTE RECORDS MIGRATION
+-- StockChef POS - WASTE RECORDS MIGRATION
 -- Adds persisted waste logs for expiry/waste management v1.
 -- ================================================================
 

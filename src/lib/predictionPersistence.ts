@@ -1,6 +1,6 @@
 import { ParsedInventoryReport, PredictionResult } from './xgboostDemandModel';
 
-const STORAGE_KEY = 'nextera-prediction-state-v1';
+const STORAGE_KEY = 'stockchef-prediction-state-v1';
 const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface StoredPredictionState {

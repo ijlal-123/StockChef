@@ -1,6 +1,6 @@
-# Nextera POS System
+# StockChef POS System
 
-A modern point-of-sale system built with React, TypeScript, Vite, and Supabase. Nextera supports sales, inventory, customers, discounts, reports, role-based access, and on-device XGBoost demand forecasting for inventory planning.
+A modern point-of-sale system built with React, TypeScript, Vite, and Supabase. StockChef supports sales, inventory, customers, discounts, reports, role-based access, and on-device XGBoost demand forecasting for inventory planning.
 
 ## Features
 
@@ -24,8 +24,8 @@ A modern point-of-sale system built with React, TypeScript, Vite, and Supabase. 
 - Admin/manager-only Predictions tab.
 - Upload an inventory report CSV by drag-and-drop or file picker.
 - Select forecast periods such as 7, 14, 30, 60, or 90 days.
-- Train an on-device XGBoost model from local Nextera sales history.
-- Upload a Nextera-format product-level training dataset when local sales history is insufficient.
+- Train an on-device XGBoost model from local StockChef sales history.
+- Upload a StockChef-format product-level training dataset when local sales history is insufficient.
 - Store the trained XGBoost artifact, feature schema, history metadata, and model version in IndexedDB.
 - Forecast demand, projected stock, recommended restock, stockout estimate, risk, confidence, and model source.
 - Fall back to a clearly marked heuristic forecast for unseen products or when no model exists.
@@ -118,7 +118,7 @@ Deal sales are represented as component product rows, with component quantity mu
 
 Open Predictions as an admin or manager:
 
-1. Use **Train / Refresh Model** to train from existing Nextera sales history.
+1. Use **Train / Refresh Model** to train from existing StockChef sales history.
 2. If local history is too small, upload a product-level training CSV.
 3. The trained XGBoost model is stored locally in IndexedDB.
 4. Use **Reset Model** to remove the local model artifact.
@@ -159,7 +159,7 @@ Run deterministic demand model tests only:
 npm run test:model
 ```
 
-Run the real Nextera holdout evaluation:
+Run the real StockChef holdout evaluation:
 
 ```bash
 npm run eval:model
@@ -168,10 +168,10 @@ npm run eval:model
 The default evaluation dataset is:
 
 ```text
-nextera-demand-training-dataset-2026-05-04.csv
+stockchef-demand-training-dataset-2026-05-04.csv
 ```
 
-To evaluate another Nextera demand training export:
+To evaluate another StockChef demand training export:
 
 ```bash
 DEMAND_EVAL_CSV=path/to/your-training-export.csv npm run eval:model
@@ -265,7 +265,7 @@ src/
 
 ### Test Dataset Missing
 
-If `npm run eval:model` cannot find the default CSV, either restore `nextera-demand-training-dataset-2026-05-04.csv` at the project root or set `DEMAND_EVAL_CSV`.
+If `npm run eval:model` cannot find the default CSV, either restore `stockchef-demand-training-dataset-2026-05-04.csv` at the project root or set `DEMAND_EVAL_CSV`.
 
 ## License
 

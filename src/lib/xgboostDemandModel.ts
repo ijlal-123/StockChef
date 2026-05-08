@@ -118,10 +118,10 @@ export interface TrainDemandModelOptions {
   persist?: boolean;
 }
 
-const DB_NAME = 'nextera-demand-model-db';
+const DB_NAME = 'stockchef-demand-model-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'models';
-const MODEL_KEY = 'nextera-xgb-demand-model';
+const MODEL_KEY = 'stockchef-xgb-demand-model';
 const MODEL_VERSION = 'xgb-demand-v1';
 const FEATURE_NAMES = [
   'categoryCode',
