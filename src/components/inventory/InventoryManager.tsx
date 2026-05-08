@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Edit, Trash2, Package, AlertTriangle, TrendingUp, TrendingDown, CalendarDays, ChevronDown, ChevronRight, Percent, Gift, ClipboardList, Tags } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Package, AlertTriangle, TrendingUp, TrendingDown, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Percent, Gift, ClipboardList, Tags } from 'lucide-react';
 import { DealInitialData, DiscountInitialData, ExpiryStatus, Product, ProductBatch } from '../../types';
 import { useApp } from '../../context/SupabaseAppContext';
 import { ProductModal } from './ProductModal';
@@ -8,7 +8,7 @@ import { RecordWasteModal } from './RecordWasteModal';
 import { DiscountModal } from '../discounts/DiscountModal';
 import { DealModal } from '../discounts/DealModal';
 import { swalConfig } from '../../lib/sweetAlert';
-import { buildWasteSuggestions, calculateExpiryRisk, getStatusLabel, summarizeExpiryRisks } from '../../lib/expiryWaste';
+import { calculateExpiryRisk, getStatusLabel, summarizeExpiryRisks } from '../../lib/expiryWaste';
 import { format } from 'date-fns';
 
 export function InventoryManager() {
@@ -29,6 +29,7 @@ export function InventoryManager() {
   const [dealInitialData, setDealInitialData] = useState<DealInitialData | null>(null);
   const [showDiscountModal, setShowDiscountModal] = useState(false);
   const [showDealModal, setShowDealModal] = useState(false);
+  const [wasteActionIndex, setWasteActionIndex] = useState(0);
 
   const categories = useMemo(() => ['All', ...state.categories.map(category => category.name)], [state.categories]);
 
@@ -42,7 +43,17 @@ export function InventoryManager() {
   const riskByProductId = useMemo(() => new Map(
     expirySummary.risks.map(risk => [risk.product.id, risk])
   ), [expirySummary.risks]);
-  const wasteSuggestions = useMemo(() => buildWasteSuggestions(expirySummary.riskyProducts), [expirySummary.riskyProducts]);
+  const wasteActionItems = useMemo(
+    () => [...expirySummary.riskyProducts].sort((a, b) => (a.daysUntilExpiry ?? 99999) - (b.daysUntilExpiry ?? 99999)),
+    [expirySummary.riskyProducts]
+  );
+  const activeWasteAction = wasteActionItems[wasteActionIndex];
+
+  useEffect(() => {
+    if (wasteActionIndex >= wasteActionItems.length) {
+      setWasteActionIndex(Math.max(0, wasteActionItems.length - 1));
+    }
+  }, [wasteActionIndex, wasteActionItems.length]);
 
   const filteredProducts = state.products
     .filter(product => {
@@ -164,6 +175,16 @@ export function InventoryManager() {
       active: true,
     });
     setShowDealModal(true);
+  };
+
+  const moveWasteAction = (direction: 'previous' | 'next') => {
+    if (wasteActionItems.length <= 1) return;
+    setWasteActionIndex(current => {
+      if (direction === 'previous') {
+        return current === 0 ? wasteActionItems.length - 1 : current - 1;
+      }
+      return current === wasteActionItems.length - 1 ? 0 : current + 1;
+    });
   };
 
   const getExpiryBadgeClass = (status: ExpiryStatus) => {
@@ -373,43 +394,88 @@ export function InventoryManager() {
         </div>
       </div>
 
-      {wasteSuggestions.length > 0 && (
+      {activeWasteAction && (
         <div className="card p-4 lg:p-6">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between mb-4">
             <div>
               <h2 className="text-lg font-bold text-gray-900">Waste Actions</h2>
-              <p className="text-sm text-gray-600">Review suggestions before creating discounts, deals, or waste records.</p>
+              <p className="text-sm text-gray-600">Review one expiry-risk item at a time before creating discounts, deals, or waste records.</p>
             </div>
+            {wasteActionItems.length > 1 && (
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => moveWasteAction('previous')}
+                  aria-label="Previous waste action"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <span className="text-sm font-medium text-gray-600">
+                  {wasteActionIndex + 1} / {wasteActionItems.length}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => moveWasteAction('next')}
+                  aria-label="Next waste action"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            )}
           </div>
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            {wasteSuggestions.slice(0, 3).map(suggestion => {
-              const product = state.products.find(item => item.id === suggestion.productId);
-              return (
-                <div key={suggestion.id} className="border border-gray-200 rounded-xl p-4 bg-white">
-                  <span className={`badge ${suggestion.urgency === 'critical' || suggestion.urgency === 'high' ? 'badge-warning' : 'badge-info'}`}>
-                    {suggestion.urgency}
+          <div className="border border-gray-200 rounded-xl p-4 bg-white">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`badge ${activeWasteAction.urgency === 'critical' || activeWasteAction.urgency === 'high' ? 'badge-warning' : 'badge-info'}`}>
+                    {activeWasteAction.urgency}
                   </span>
-                  <h3 className="font-semibold text-gray-900 mt-3">{suggestion.title}</h3>
-                  <p className="text-sm text-gray-600 mt-2">{suggestion.description}</p>
-                  {canEditInventory && product && (
-                    <div className="flex flex-wrap gap-2 mt-4">
-                      <button className="btn btn-secondary btn-sm" onClick={() => handleDraftDiscount(product)}>
-                        <Percent className="h-4 w-4" />
-                        <span>Draft Discount</span>
-                      </button>
-                      <button className="btn btn-secondary btn-sm" onClick={() => handleDraftDeal(product)}>
-                        <Gift className="h-4 w-4" />
-                        <span>Draft Deal</span>
-                      </button>
-                      <button className="btn btn-secondary btn-sm" onClick={() => handleRecordWaste(product)}>
-                        <Trash2 className="h-4 w-4" />
-                        <span>Record Waste</span>
-                      </button>
-                    </div>
-                  )}
+                  <span className={`badge ${getExpiryBadgeClass(activeWasteAction.status)}`}>
+                    {getStatusLabel(activeWasteAction.status)}
+                  </span>
                 </div>
-              );
-            })}
+                <h3 className="font-semibold text-gray-900 mt-3">
+                  {activeWasteAction.product.name} actions
+                </h3>
+                <p className="text-sm text-gray-600 mt-2">{activeWasteAction.suggestedAction}</p>
+                {activeWasteAction.earliestBatch && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 text-sm">
+                    <div>
+                      <p className="text-gray-500">Batch</p>
+                      <p className="font-medium text-gray-900">{activeWasteAction.earliestBatch.batchNumber}</p>
+                    </div>
+                    <div>
+                      <p className="text-gray-500">Expiry</p>
+                      <p className="font-medium text-gray-900">
+                        {format(activeWasteAction.earliestBatch.expiryDate, 'MMM dd, yyyy')} · {activeWasteAction.daysUntilExpiry}d
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-gray-500">At-risk qty</p>
+                      <p className="font-medium text-gray-900">{activeWasteAction.atRiskQuantity}</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+              {canEditInventory && (
+                <div className="flex flex-wrap gap-2 lg:justify-end">
+                  <button className="btn btn-secondary btn-sm" onClick={() => handleDraftDiscount(activeWasteAction.product)}>
+                    <Percent className="h-4 w-4" />
+                    <span>Draft Discount</span>
+                  </button>
+                  <button className="btn btn-secondary btn-sm" onClick={() => handleDraftDeal(activeWasteAction.product)}>
+                    <Gift className="h-4 w-4" />
+                    <span>Draft Deal</span>
+                  </button>
+                  <button className="btn btn-secondary btn-sm" onClick={() => handleRecordWaste(activeWasteAction.product, activeWasteAction.earliestBatch)}>
+                    <Trash2 className="h-4 w-4" />
+                    <span>Record Waste</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

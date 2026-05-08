@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Trash2, Plus, Minus, User, Percent, FileText, ShoppingCart } from 'lucide-react';
 import { CartItem, Customer } from '../../types';
 import { useApp } from '../../context/SupabaseAppContext';
@@ -12,8 +12,28 @@ export function Cart({ onCheckout, onSaveDraft }: CartProps) {
   const { state, dispatch } = useApp();
   const [showCustomerSearch, setShowCustomerSearch] = useState(false);
   const [customerSearch, setCustomerSearch] = useState('');
+  const customerSearchRef = useRef<HTMLDivElement>(null);
 
   const isTouchMode = state.settings.interfaceMode === 'touch';
+
+  useEffect(() => {
+    if (!showCustomerSearch) return;
+
+    const closeCustomerSearch = (event: MouseEvent | TouchEvent) => {
+      if (!customerSearchRef.current?.contains(event.target as Node)) {
+        setShowCustomerSearch(false);
+        setCustomerSearch('');
+      }
+    };
+
+    document.addEventListener('mousedown', closeCustomerSearch);
+    document.addEventListener('touchstart', closeCustomerSearch);
+
+    return () => {
+      document.removeEventListener('mousedown', closeCustomerSearch);
+      document.removeEventListener('touchstart', closeCustomerSearch);
+    };
+  }, [showCustomerSearch]);
 
   const updateQuantity = (index: number, newQuantity: number) => {
     if (newQuantity <= 0) {
@@ -103,7 +123,7 @@ export function Cart({ onCheckout, onSaveDraft }: CartProps) {
         </div>
 
         {/* Customer Selection */}
-        <div className="relative">
+        <div ref={customerSearchRef} className="relative">
           {state.selectedCustomer ? (
             <div className="card p-4 border-green-200 bg-green-50">
               <div className="flex items-center justify-between">
@@ -125,10 +145,18 @@ export function Cart({ onCheckout, onSaveDraft }: CartProps) {
             </div>
           ) : (
             <button
-              onClick={() => setShowCustomerSearch(true)}
+              onClick={() => {
+                setShowCustomerSearch((isOpen) => {
+                  if (isOpen) {
+                    setCustomerSearch('');
+                  }
+                  return !isOpen;
+                });
+              }}
               className={`btn btn-secondary w-full ${
                 isTouchMode ? 'btn-lg touch-friendly' : 'btn-md'
               }`}
+              aria-expanded={showCustomerSearch}
             >
               <User className="h-4 w-4" />
               <span>Select Customer</span>
