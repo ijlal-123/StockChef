@@ -1,11 +1,12 @@
-import { useState } from 'react';
-import { Plus, Search, Edit, Trash2, Percent, Gift, Package } from 'lucide-react';
-import { Deal, Discount } from '../../types';
+import { useMemo, useState } from 'react';
+import { Plus, Search, Edit, Trash2, Percent, Gift, Package, Wand2, X } from 'lucide-react';
+import { Deal, DealInitialData, Discount, ExpiryStatus } from '../../types';
 import { useApp } from '../../context/SupabaseAppContext';
 import { DiscountModal } from './DiscountModal';
 import { DealModal } from './DealModal';
 import { format } from 'date-fns';
 import { swalConfig } from '../../lib/sweetAlert';
+import { buildWasteComboDealInitialData, summarizeExpiryRisks } from '../../lib/expiryWaste';
 
 export function DiscountManager() {
   const { state, dispatch } = useApp();
@@ -15,6 +16,13 @@ export function DiscountManager() {
   const [editingDiscount, setEditingDiscount] = useState<Discount | null>(null);
   const [showDealModal, setShowDealModal] = useState(false);
   const [editingDeal, setEditingDeal] = useState<Deal | null>(null);
+  const [dealInitialData, setDealInitialData] = useState<DealInitialData | null>(null);
+  const [showWasteDealBuilder, setShowWasteDealBuilder] = useState(false);
+  const [wasteDealCondition, setWasteDealCondition] = useState<'expires_today' | 'near_expiry' | 'all_at_risk'>('all_at_risk');
+  const [wasteDealCategory, setWasteDealCategory] = useState('All');
+
+  const expirySummary = useMemo(() => summarizeExpiryRisks(state.products), [state.products]);
+  const categories = useMemo(() => ['All', ...state.categories.map(category => category.name)], [state.categories]);
 
   const filteredDiscounts = state.discounts.filter(discount =>
     discount.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -53,11 +61,39 @@ export function DiscountManager() {
 
   const handleEditDeal = (deal: Deal) => {
     setEditingDeal(deal);
+    setDealInitialData(null);
     setShowDealModal(true);
   };
 
   const handleAddDeal = () => {
     setEditingDeal(null);
+    setDealInitialData(null);
+    setShowDealModal(true);
+  };
+
+  const getWasteDealRisks = () => {
+    const conditionStatuses: Record<typeof wasteDealCondition, ExpiryStatus[]> = {
+      expires_today: ['expires_today'],
+      near_expiry: ['near_expiry'],
+      all_at_risk: ['expires_today', 'near_expiry', 'watchlist'],
+    };
+
+    return expirySummary.riskyProducts
+      .filter(risk => conditionStatuses[wasteDealCondition].includes(risk.status))
+      .filter(risk => wasteDealCategory === 'All' || risk.product.category === wasteDealCategory)
+      .sort((a, b) => (a.daysUntilExpiry ?? 99999) - (b.daysUntilExpiry ?? 99999));
+  };
+
+  const handleGenerateWasteDeal = () => {
+    const [selectedRisk] = getWasteDealRisks();
+    if (!selectedRisk) {
+      swalConfig.warning('No matching expiry-risk products are available for a waste deal');
+      return;
+    }
+
+    setEditingDeal(null);
+    setDealInitialData(buildWasteComboDealInitialData(state.products, expirySummary.risks, selectedRisk));
+    setShowWasteDealBuilder(false);
     setShowDealModal(true);
   };
 
@@ -142,13 +178,24 @@ export function DiscountManager() {
           <p className="text-gray-600 mt-1">Manage automatic discounts, promotions, and fixed-price inventory deals</p>
         </div>
         
-        <button
-          onClick={activeTab === 'discounts' ? handleAddDiscount : handleAddDeal}
-          className="btn btn-primary btn-lg"
-        >
-          <Plus className="h-5 w-5" />
-          <span>{activeTab === 'discounts' ? 'Add Discount' : 'Create Deal'}</span>
-        </button>
+        <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
+          {activeTab === 'deals' && (
+            <button
+              onClick={() => setShowWasteDealBuilder(true)}
+              className="btn btn-secondary btn-lg"
+            >
+              <Wand2 className="h-5 w-5" />
+              <span>Waste Deal</span>
+            </button>
+          )}
+          <button
+            onClick={activeTab === 'discounts' ? handleAddDiscount : handleAddDeal}
+            className="btn btn-primary btn-lg"
+          >
+            <Plus className="h-5 w-5" />
+            <span>{activeTab === 'discounts' ? 'Add Discount' : 'Create Deal'}</span>
+          </button>
+        </div>
       </div>
 
       <div className="flex items-center space-x-2 bg-white border border-gray-100 rounded-xl p-1 w-fit">
@@ -403,10 +450,70 @@ export function DiscountManager() {
         onClose={() => setShowDiscountModal(false)}
         discount={editingDiscount}
       />
+      {showWasteDealBuilder && (
+        <div className="modal-overlay">
+          <div className="modal max-w-2xl">
+            <div className="modal-header">
+              <h2 className="text-xl font-bold text-gray-900">Generate Waste Deal</h2>
+              <button
+                onClick={() => setShowWasteDealBuilder(false)}
+                className="text-gray-400 hover:text-gray-600 p-2 rounded-xl hover:bg-gray-100 transition-colors"
+              >
+                <X className="h-6 w-6" />
+              </button>
+            </div>
+            <div className="modal-body space-y-6">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">Expiry Condition</label>
+                <select
+                  value={wasteDealCondition}
+                  onChange={(event) => setWasteDealCondition(event.target.value as typeof wasteDealCondition)}
+                  className="select"
+                >
+                  <option value="all_at_risk">All at-risk saleable items</option>
+                  <option value="expires_today">Expiring today</option>
+                  <option value="near_expiry">Near expiry</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">Category Preference</label>
+                <select
+                  value={wasteDealCategory}
+                  onChange={(event) => setWasteDealCategory(event.target.value)}
+                  className="select"
+                >
+                  {categories.map(category => (
+                    <option key={category} value={category}>{category}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
+                <p className="text-sm font-medium text-gray-900">{getWasteDealRisks().length} matching item(s)</p>
+                <p className="text-sm text-gray-600 mt-1">
+                  The generated draft will use the soonest matching item, add up to two companions from other categories, and open the deal form for review.
+                </p>
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" onClick={() => setShowWasteDealBuilder(false)} className="btn btn-secondary btn-md">
+                Cancel
+              </button>
+              <button type="button" onClick={handleGenerateWasteDeal} className="btn btn-primary btn-md">
+                <Wand2 className="h-4 w-4" />
+                Generate Draft
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <DealModal
         isOpen={showDealModal}
-        onClose={() => setShowDealModal(false)}
+        onClose={() => {
+          setShowDealModal(false);
+          setDealInitialData(null);
+        }}
         deal={editingDeal}
+        initialData={dealInitialData}
       />
     </div>
   );

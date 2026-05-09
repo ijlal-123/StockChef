@@ -8,7 +8,7 @@ import { RecordWasteModal } from './RecordWasteModal';
 import { DiscountModal } from '../discounts/DiscountModal';
 import { DealModal } from '../discounts/DealModal';
 import { swalConfig } from '../../lib/sweetAlert';
-import { calculateExpiryRisk, getStatusLabel, summarizeExpiryRisks } from '../../lib/expiryWaste';
+import { buildWasteComboDealInitialData, calculateExpiryRisk, getStatusLabel, summarizeExpiryRisks } from '../../lib/expiryWaste';
 import { format } from 'date-fns';
 
 export function InventoryManager() {
@@ -164,16 +164,7 @@ export function InventoryManager() {
   const handleDraftDeal = (product: Product) => {
     if (!canEditInventory) return;
     const risk = riskByProductId.get(product.id) || calculateExpiryRisk(product);
-    const dealPrice = Math.max(0.01, product.price * 0.85).toFixed(2);
-    setDealInitialData({
-      name: `Use First Bundle - ${product.name}`,
-      description: `Draft bundle to move near-expiry stock for ${product.name}.`,
-      price: dealPrice,
-      validFrom: new Date().toISOString().split('T')[0],
-      validTo: (risk.earliestBatch?.expiryDate || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)).toISOString().split('T')[0],
-      items: [{ productId: product.id, quantity: 1 }],
-      active: true,
-    });
+    setDealInitialData(buildWasteComboDealInitialData(state.products, expirySummary.risks, risk));
     setShowDealModal(true);
   };
 
