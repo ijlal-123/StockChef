@@ -535,6 +535,23 @@ export function ProductModal({ isOpen, onClose, product }: ProductModalProps) {
             <div className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Image URL
+                </label>
+                <input
+                  type="url"
+                  name="image"
+                  value={formData.image}
+                  onChange={handleChange}
+                  className="input"
+                  placeholder="https://example.com/product-photo.jpg"
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  Paste a direct image URL or upload a file below. The preview and product card crop the image to fit the frame.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
                   Upload Image
                 </label>
                 <input
@@ -550,7 +567,7 @@ export function ProductModal({ isOpen, onClose, product }: ProductModalProps) {
                   <img
                     src={formData.image}
                     alt="Product preview"
-                    className="h-20 w-20 object-cover rounded-lg border border-gray-200"
+                    className="h-20 w-20 object-cover object-center rounded-lg border border-gray-200 bg-gray-100"
                   />
                   <button
                     type="button"
