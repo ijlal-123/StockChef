@@ -305,7 +305,7 @@ function ProductCard({ product, onAddToCart, isTouchMode, currency }: ProductCar
             <img 
               src={product.image} 
               alt={product.name} 
-              className="h-full w-full object-cover object-center rounded-2xl" 
+              className="h-full w-full object-cover object-center rounded-2xl"
             />
           ) : (
             <Package className={`text-gray-400 ${isTouchMode ? 'h-10 w-10' : 'h-8 w-8'}`} />
