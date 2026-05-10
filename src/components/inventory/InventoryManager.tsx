@@ -327,22 +327,22 @@ export function InventoryManager() {
       {/* Filters and Controls */}
       <div className="card p-4 lg:p-6">
         <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center space-y-4 lg:space-y-0 gap-4">
-          <div className="flex flex-col sm:flex-row space-y-4 sm:space-y-0 sm:space-x-4 flex-1 w-full lg:w-auto">
-            <div className="relative flex-1 max-w-md">
+          <div className="flex flex-col xl:flex-row gap-4 flex-1 w-full">
+            <div className="relative w-full xl:min-w-[420px] xl:flex-[1.35]">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
               <input
                 type="text"
                 placeholder="Search products..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="input pl-10"
+                className="input pl-10 h-12"
               />
             </div>
 
             <select
               value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
-              className="select min-w-[150px]"
+              className="select h-12 xl:w-56 xl:flex-none"
             >
               {categories.map(category => (
                 <option key={category} value={category}>{category}</option>
@@ -356,7 +356,7 @@ export function InventoryManager() {
                 setSortBy(field as 'name' | 'stock' | 'price' | 'expiry');
                 setSortOrder(order as 'asc' | 'desc');
               }}
-              className="select min-w-[150px]"
+              className="select h-12 xl:w-56 xl:flex-none"
             >
               <option value="name-asc">Name A-Z</option>
               <option value="name-desc">Name Z-A</option>
@@ -371,7 +371,7 @@ export function InventoryManager() {
             <select
               value={expiryFilter}
               onChange={(e) => setExpiryFilter(e.target.value as ExpiryStatus | 'all')}
-              className="select min-w-[170px]"
+              className="select h-12 xl:w-64 xl:flex-none"
             >
               <option value="all">All Expiry Statuses</option>
               <option value="expired">Expired</option>
