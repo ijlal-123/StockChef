@@ -12,6 +12,7 @@ import {
   Trash2,
   TrendingUp,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   Bar,
@@ -89,6 +90,24 @@ function renderPieLabel({ cx, cy, midAngle = 0, outerRadius = 0, percent = 0, na
   );
 }
 
+function getAllowedForecastPeriods(detectedPeriodDays?: number) {
+  if (!detectedPeriodDays) return PERIOD_PRESETS;
+  if (detectedPeriodDays >= 90) return [7, 30, 90];
+  if (detectedPeriodDays >= 30) return [7, 30];
+  return [7];
+}
+
+function getForecastLimitDays(detectedPeriodDays?: number) {
+  if (!detectedPeriodDays) return 90;
+  if (detectedPeriodDays >= 90) return 90;
+  if (detectedPeriodDays >= 30) return 30;
+  return 7;
+}
+
+function clampForecastDays(value: number, maxDays: number) {
+  return Math.max(1, Math.min(maxDays, Number.isFinite(value) ? value : maxDays));
+}
+
 export function PredictionManager() {
   const { state } = useApp();
   const inventoryInputRef = useRef<HTMLInputElement | null>(null);
@@ -109,6 +128,10 @@ export function PredictionManager() {
   const [error, setError] = useState<string | null>(null);
   const [trainingMessage, setTrainingMessage] = useState<string | null>(null);
   const [trainingWarnings, setTrainingWarnings] = useState<string[]>([]);
+  const [dismissedModelBanner, setDismissedModelBanner] = useState(false);
+  const [dismissedSavedPredictionBanner, setDismissedSavedPredictionBanner] = useState(false);
+  const [dismissedLoadedReportBanner, setDismissedLoadedReportBanner] = useState(false);
+  const [dismissedDetectedPeriodBanner, setDismissedDetectedPeriodBanner] = useState(false);
 
   const detectedPeriodDays = parsedReport?.detectedPeriodDays;
   const sourceReportPeriodDays = detectedPeriodDays || (
@@ -117,8 +140,11 @@ export function PredictionManager() {
       : parseInt(sourcePeriodPreset, 10)
   );
   const forecastPeriodDays = forecastPeriodPreset === 'custom'
-    ? Math.max(1, parseInt(forecastPeriodCustom, 10) || 30)
+    ? clampForecastDays(parseInt(forecastPeriodCustom, 10) || 30, getForecastLimitDays(detectedPeriodDays))
     : parseInt(forecastPeriodPreset, 10);
+  const allowedForecastPeriods = getAllowedForecastPeriods(detectedPeriodDays);
+  const forecastLimitDays = getForecastLimitDays(detectedPeriodDays);
+  const canUseCustomForecast = Boolean(detectedPeriodDays && detectedPeriodDays >= 90);
   const canReplaceInventoryReport = state.currentUser?.role === 'admin' || state.currentUser?.role === 'manager';
   const persistedPredictionState = parsedReport && predictionGeneratedAt ? {
     parsedReport,
@@ -264,10 +290,22 @@ export function PredictionManager() {
     linkElement.click();
   };
 
-  const runPrediction = async (report: ParsedInventoryReport, source: 'upload' | 'pos_inventory') => {
+  const runPrediction = async (
+    report: ParsedInventoryReport,
+    source: 'upload' | 'pos_inventory',
+    options?: {
+      forecastPreset?: string;
+      forecastCustom?: string;
+    }
+  ) => {
     setError(null);
     setIsPredicting(true);
     const effectiveSourceReportPeriodDays = report.detectedPeriodDays || sourceReportPeriodDays;
+    const nextForecastPreset = options?.forecastPreset ?? forecastPeriodPreset;
+    const nextForecastCustom = options?.forecastCustom ?? forecastPeriodCustom;
+    const nextForecastPeriodDays = nextForecastPreset === 'custom'
+      ? clampForecastDays(parseInt(nextForecastCustom, 10) || forecastLimitDays, getForecastLimitDays(report.detectedPeriodDays))
+      : parseInt(nextForecastPreset, 10);
 
     try {
       setLoadingStep(PREDICTION_STEPS[1]);
@@ -276,8 +314,8 @@ export function PredictionManager() {
       await wait(150);
       setLoadingStep(PREDICTION_STEPS[3]);
       const nextPredictions = storedModel
-        ? await predictDemand(storedModel, report, forecastPeriodDays, effectiveSourceReportPeriodDays)
-        : fallbackHeuristic(report.items, effectiveSourceReportPeriodDays, forecastPeriodDays);
+        ? await predictDemand(storedModel, report, nextForecastPeriodDays, effectiveSourceReportPeriodDays)
+        : fallbackHeuristic(report.items, effectiveSourceReportPeriodDays, nextForecastPeriodDays);
       await wait(150);
       setLoadingStep(PREDICTION_STEPS[4]);
       await wait(150);
@@ -287,32 +325,38 @@ export function PredictionManager() {
       setPredictions(nextPredictions);
       setPredictionGeneratedAt(generatedAt);
       setPredictionSource(source);
+      setDismissedSavedPredictionBanner(false);
+      setDismissedLoadedReportBanner(false);
+      setDismissedDetectedPeriodBanner(false);
       saveStoredPredictionState({
         parsedReport: report,
         predictions: nextPredictions,
         generatedAt,
         sourcePeriodPreset,
         sourcePeriodCustom,
-        forecastPeriodPreset,
-        forecastPeriodCustom,
+        forecastPeriodPreset: nextForecastPreset,
+        forecastPeriodCustom: nextForecastCustom,
         source,
       });
     } catch (caughtError) {
-      const fallbackPredictions = fallbackHeuristic(report.items, effectiveSourceReportPeriodDays, forecastPeriodDays);
+      const fallbackPredictions = fallbackHeuristic(report.items, effectiveSourceReportPeriodDays, nextForecastPeriodDays);
       const generatedAt = new Date().toISOString();
       setError(caughtError instanceof Error ? caughtError.message : 'The local model could not generate predictions.');
       setParsedReport(report);
       setPredictions(fallbackPredictions);
       setPredictionGeneratedAt(generatedAt);
       setPredictionSource(source);
+      setDismissedSavedPredictionBanner(false);
+      setDismissedLoadedReportBanner(false);
+      setDismissedDetectedPeriodBanner(false);
       saveStoredPredictionState({
         parsedReport: report,
         predictions: fallbackPredictions,
         generatedAt,
         sourcePeriodPreset,
         sourcePeriodCustom,
-        forecastPeriodPreset,
-        forecastPeriodCustom,
+        forecastPeriodPreset: nextForecastPreset,
+        forecastPeriodCustom: nextForecastCustom,
         source,
       });
     } finally {
@@ -363,6 +407,38 @@ export function PredictionManager() {
     const report = buildReportFromCurrentInventory();
     void runPrediction(report, 'pos_inventory');
   };
+
+  const handleForecastPresetChange = (nextPreset: string) => {
+    setForecastPeriodPreset(nextPreset);
+    if (nextPreset !== 'custom' && parsedReport) {
+      void runPrediction(parsedReport, predictionSource, { forecastPreset: nextPreset });
+    }
+  };
+
+  const handleForecastCustomCommit = () => {
+    if (!parsedReport || forecastPeriodPreset !== 'custom') return;
+    const clampedCustom = String(clampForecastDays(parseInt(forecastPeriodCustom, 10) || forecastLimitDays, forecastLimitDays));
+    setForecastPeriodCustom(clampedCustom);
+    void runPrediction(parsedReport, predictionSource, {
+      forecastPreset: 'custom',
+      forecastCustom: clampedCustom,
+    });
+  };
+
+  useEffect(() => {
+    if (!parsedReport || !detectedPeriodDays) return;
+    const allowed = getAllowedForecastPeriods(detectedPeriodDays).map(String);
+    const customAllowed = detectedPeriodDays >= 90;
+    const presetAllowed = forecastPeriodPreset === 'custom'
+      ? customAllowed
+      : allowed.includes(forecastPeriodPreset);
+
+    if (presetAllowed) return;
+
+    const nextPreset = String(Math.max(...getAllowedForecastPeriods(detectedPeriodDays)));
+    setForecastPeriodPreset(nextPreset);
+    void runPrediction(parsedReport, predictionSource, { forecastPreset: nextPreset });
+  }, [detectedPeriodDays]);
 
   const processInventoryFile = async (file: File) => {
     if (!canReplaceInventoryReport) {
@@ -507,10 +583,18 @@ export function PredictionManager() {
           </div>
         </div>
 
-        {storedModel && (
+        {storedModel && !dismissedModelBanner && (
           <div className="flex items-center gap-2 rounded-xl bg-green-50 px-4 py-3 text-sm font-medium text-green-700">
-            <CheckCircle2 className="h-4 w-4" />
+            <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
             <span>Using local XGBoost model trained on {storedModel.salesDateRange.start} to {storedModel.salesDateRange.end}.</span>
+            <button
+              type="button"
+              onClick={() => setDismissedModelBanner(true)}
+              className="ml-auto rounded-lg p-1 text-green-700 hover:bg-green-100 hover:text-green-900"
+              aria-label="Dismiss model message"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         )}
 
@@ -534,7 +618,7 @@ export function PredictionManager() {
         )}
       </div>
 
-      {parsedReport && predictionGeneratedAt && (
+      {parsedReport && predictionGeneratedAt && !(dismissedSavedPredictionBanner && !isStoredPredictionStale) && (
         <div className={`card p-5 border ${isStoredPredictionStale ? 'border-yellow-200 bg-yellow-50' : 'border-green-200 bg-green-50'}`}>
           <div className="flex flex-col lg:flex-row gap-4 lg:items-center lg:justify-between">
             <div className="flex items-start gap-3">
@@ -574,6 +658,16 @@ export function PredictionManager() {
                 </button>
               </div>
             )}
+            {!isStoredPredictionStale && (
+              <button
+                type="button"
+                onClick={() => setDismissedSavedPredictionBanner(true)}
+                className="self-start rounded-lg p-1 text-green-700 hover:bg-green-100 hover:text-green-900 lg:self-center"
+                aria-label="Dismiss saved predictions message"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -607,10 +701,18 @@ export function PredictionManager() {
               <Upload className="h-4 w-4" />
               <span>Choose CSV</span>
             </button>
-            {parsedReport && (
+            {parsedReport && !dismissedLoadedReportBanner && (
               <div className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-green-700 bg-green-50 px-4 py-2 rounded-xl">
                 <CheckCircle2 className="h-4 w-4" />
                 <span>{parsedReport.fileName} loaded</span>
+                <button
+                  type="button"
+                  onClick={() => setDismissedLoadedReportBanner(true)}
+                  className="rounded-lg p-1 text-green-700 hover:bg-green-100 hover:text-green-900"
+                  aria-label="Dismiss loaded report message"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
             )}
           </div>
@@ -626,34 +728,57 @@ export function PredictionManager() {
             <label className="block text-sm font-semibold text-gray-700">Forecast period</label>
             <select
               value={forecastPeriodPreset}
-              onChange={(event) => setForecastPeriodPreset(event.target.value)}
-              disabled={settingsLocked}
+              onChange={(event) => handleForecastPresetChange(event.target.value)}
+              disabled={isPredicting}
               className="select"
             >
-              {PERIOD_PRESETS.map(days => (
+              {allowedForecastPeriods.map(days => (
                 <option key={days} value={days}>{days} days</option>
               ))}
-              <option value="custom">Custom days</option>
+              {canUseCustomForecast && <option value="custom">Custom days</option>}
             </select>
             {forecastPeriodPreset === 'custom' && (
-              <input
-                type="number"
-                min="1"
-                value={forecastPeriodCustom}
-                onChange={(event) => setForecastPeriodCustom(event.target.value)}
-                disabled={settingsLocked}
-                className="input input-sm"
-              />
+              <div className="space-y-1">
+                <input
+                  type="number"
+                  min="1"
+                  max={forecastLimitDays}
+                  value={forecastPeriodCustom}
+                  onChange={(event) => setForecastPeriodCustom(event.target.value)}
+                  onBlur={handleForecastCustomCommit}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') handleForecastCustomCommit();
+                  }}
+                  disabled={isPredicting}
+                  className="input input-sm"
+                />
+                <p className="text-xs text-gray-500">Custom forecast can be any value from 1 to {forecastLimitDays} days.</p>
+              </div>
+            )}
+            {detectedPeriodDays && !settingsLocked && (
+              <p className="text-xs text-gray-500">
+                Forecast options are limited by the detected {detectedPeriodDays}-day inventory report.
+              </p>
             )}
           </div>
 
           <div className="space-y-3">
             <label className="block text-sm font-semibold text-gray-700">Fallback source report period</label>
             {detectedPeriodDays ? (
-              <div className="flex items-center gap-2 rounded-xl bg-green-50 px-4 py-3 text-sm font-medium text-green-700">
-                <CheckCircle2 className="h-4 w-4" />
-                <span>Detected from report: {detectedPeriodDays} days</span>
-              </div>
+              !dismissedDetectedPeriodBanner && (
+                <div className="flex items-center gap-2 rounded-xl bg-green-50 px-4 py-3 text-sm font-medium text-green-700">
+                  <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
+                  <span>Detected from report: {detectedPeriodDays} days</span>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedDetectedPeriodBanner(true)}
+                    className="ml-auto rounded-lg p-1 text-green-700 hover:bg-green-100 hover:text-green-900"
+                    aria-label="Dismiss detected period message"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              )
             ) : (
               <>
                 <select

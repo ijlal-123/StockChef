@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { 
   User, Settings, LogOut, ShoppingCart, Monitor, Smartphone, Bell, Menu, X, Percent,
-  Receipt, Package, Users, BarChart3, TrendingUp
+  Receipt, Package, Users, BarChart3, TrendingUp, LayoutDashboard
 } from 'lucide-react';
 import { useApp } from '../../context/SupabaseAppContext';
 import { useAuth } from '../../context/AuthContext';
@@ -84,6 +84,10 @@ export function Header({ currentView, onViewChange }: HeaderProps) {
     const role = state.currentUser?.role;
     const canAccessInventoryAndCustomers = role === 'admin' || role === 'manager' || role === 'cashier';
     const items = [];
+
+    if (role === 'admin' || role === 'manager') {
+      items.push({ id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, color: 'text-emerald-600' });
+    }
 
     // POS - All roles can access
     items.push({ id: 'pos', label: 'POS', icon: ShoppingCart, color: 'text-blue-600' });
