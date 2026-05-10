@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppProvider, useApp } from './context/SupabaseAppContext';
 import { LoginPage } from './components/auth/LoginPage';
 import { Header } from './components/layout/Header';
+import { DashboardManager } from './components/dashboard/DashboardManager';
 import { POSTerminal } from './components/pos/POSTerminal';
 import { TransactionsManager } from './components/transactions/TransactionsManager';
 import { InventoryManager } from './components/inventory/InventoryManager';
@@ -17,6 +18,7 @@ function AppContent() {
   const { user, loading } = useAuth();
   const { state } = useApp();
   const [currentView, setCurrentView] = useState('pos');
+  const [defaultViewUserId, setDefaultViewUserId] = useState<string | null>(null);
   const canAccessInventoryAndCustomers = (role?: string) => (
     role === 'admin' || role === 'manager' || role === 'cashier'
   );
@@ -38,6 +40,21 @@ function AppContent() {
 
     return () => prefersDark.removeEventListener('change', applyTheme);
   }, [state.settings.theme]);
+
+  useEffect(() => {
+    if (!state.currentUser) {
+      if (defaultViewUserId) {
+        setDefaultViewUserId(null);
+        setCurrentView('pos');
+      }
+      return;
+    }
+
+    if (defaultViewUserId === state.currentUser.id) return;
+
+    setCurrentView(state.currentUser.role === 'cashier' ? 'pos' : 'dashboard');
+    setDefaultViewUserId(state.currentUser.id);
+  }, [defaultViewUserId, state.currentUser]);
 
   // Show loading spinner while auth is loading
   if (loading) {
@@ -68,6 +85,12 @@ function AppContent() {
     }
     
     switch (currentView) {
+      case 'dashboard':
+        if (userRole === 'admin' || userRole === 'manager') {
+          return <DashboardManager onViewChange={setCurrentView} />;
+        }
+        setCurrentView('pos');
+        return <POSTerminal />;
       case 'pos':
         return <POSTerminal />;
       case 'transactions':
