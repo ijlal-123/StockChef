@@ -269,14 +269,18 @@ If `npm run eval:model` cannot find the default CSV, either restore `stockchef-d
 
 ## License
 
-This software is provided free of charge for personal, non-commercial use.
+This software is provided free of charge for personal, academic, and non-commercial use.
 
-Commercial use, including proprietary software, paid services, or redistribution for profit, is not permitted without prior written consent from the author.
+Commercial use, including proprietary software, paid services, or redistribution for profit, is not permitted without prior written consent from the project team.
 
-For commercial licensing, contact: **info@iamchandira.com**.
+For licensing questions, contact: **k226003@nu.edu.pk**.
 
 ## Acknowledgments
 
+- Developed as a Final Year Project by:
+  - Areeb-ur-Rehman (22K-5125)
+  - Huzefa Saifuddin (22K-6003)
+  - Ijlal Iqbal (22K-5034)
 - Built with [React](https://react.dev/)
 - Powered by [Supabase](https://supabase.com/)
 - Styled with [Tailwind CSS](https://tailwindcss.com/)
@@ -286,6 +290,6 @@ For commercial licensing, contact: **info@iamchandira.com**.
 ---
 
 **Version**: 1.0.0  
-**Last Updated**: May 2026
-**Developed by**: Chandira Ekanayaka  
-**Contact**: info@iamchandira.com
+**Last Updated**: May 2026  
+**Developed by**: Areeb-ur-Rehman (22K-5125), Huzefa Saifuddin (22K-6003), and Ijlal Iqbal (22K-5034)  
+**Contact**: k226003@nu.edu.pk

@@ -12,7 +12,12 @@
     "system",
     "ecommerce"
   ],
-  "author": "Chandira Ekanayaka <info@iamchandira.com>",
+  "author": "StockChef FYP Team <k226003@nu.edu.pk>",
+  "contributors": [
+    "Areeb-ur-Rehman (22K-5125)",
+    "Huzefa Saifuddin (22K-6003) <k226003@nu.edu.pk>",
+    "Ijlal Iqbal (22K-5034)"
+  ],
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
