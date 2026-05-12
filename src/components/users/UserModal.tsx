@@ -3,7 +3,6 @@ import { X, User, Mail, Lock, Shield, Crown } from 'lucide-react';
 import { User as UserType } from '../../types';
 import { useApp } from '../../context/SupabaseAppContext';
 import { usersService } from '../../lib/services';
-import { supabaseAdmin } from '../../lib/supabase';
 import { swalConfig } from '../../lib/sweetAlert';
 
 interface UserModalProps {
@@ -72,54 +71,7 @@ export function UserModal({ isOpen, onClose, user }: UserModalProps) {
           payload: state.users.map(u => u.id === user.id ? updatedUser : u)
         });
       } else {
-        // Create new user
-        if (!formData.password || formData.password.length < 6) {
-          swalConfig.error('Password must be at least 6 characters long');
-          return;
-        }
-
-        // First create the auth user
-        const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
-          email: formData.email,
-          password: formData.password,
-          email_confirm: true
-        });
-
-        if (authError) throw authError;
-
-        // Then create the user profile directly in the database
-        const { data: profileData, error: profileError } = await supabaseAdmin
-          .from('users')
-          .insert({
-            id: authData.user.id,
-            username: formData.username,
-            name: formData.name,
-            email: formData.email,
-            role: formData.role,
-            permissions: [],
-            active: formData.active,
-            avatar: formData.avatar || null
-          })
-          .select()
-          .single();
-
-        if (profileError) throw profileError;
-
-        const newUser: UserType = {
-          id: profileData.id,
-          username: profileData.username,
-          name: profileData.name,
-          email: profileData.email,
-          role: profileData.role,
-          permissions: profileData.permissions || [],
-          active: profileData.active,
-          avatar: profileData.avatar || undefined
-        };
-
-        dispatch({ 
-          type: 'SET_USERS', 
-          payload: [...state.users, newUser]
-        });
+        swalConfig.warning('Staff account creation now requires a secure server-side invite flow. Existing users can still be edited here.');
       }
 
       onClose();

@@ -1,8 +1,50 @@
 import { supabase } from './supabase'
 import { Product, Customer, Sale, Discount, User, AppSettings, SalesTab, Deal, DealItem, WasteRecord, Category } from '../types'
 
+const db = supabase as any
+let activeBusinessId: string | null = null
+
+export function setActiveBusinessId(businessId: string | null) {
+  activeBusinessId = businessId
+}
+
+export function getActiveBusinessId() {
+  return activeBusinessId
+}
+
+function requireBusinessId() {
+  if (!activeBusinessId) {
+    throw new Error('No business is selected for the current user.')
+  }
+
+  return activeBusinessId
+}
+
+function withBusinessId<T extends Record<string, any>>(values: T): T & { business_id: string } {
+  return {
+    ...values,
+    business_id: requireBusinessId()
+  }
+}
+
+function mapUser(user: any): User {
+  return {
+    id: user.id,
+    businessId: user.business_id || undefined,
+    username: user.username,
+    name: user.name,
+    email: user.email,
+    role: user.role as any,
+    permissions: user.permissions || [],
+    active: user.active ?? true,
+    lastLogin: user.last_login ? new Date(user.last_login) : undefined,
+    avatar: user.avatar || undefined
+  }
+}
+
 type CategoryRow = {
   id: string
+  business_id?: string | null
   name: string
   description: string | null
   active: boolean | null
@@ -26,9 +68,10 @@ const mapCategory = (category: CategoryRow): Category => ({
 // Categories Service
 export const categoriesService = {
   async getAll(): Promise<Category[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('categories')
       .select('*')
+      .eq('business_id', requireBusinessId())
       .eq('active', true)
       .order('name')
 
@@ -46,13 +89,13 @@ export const categoriesService = {
       throw new Error(`Category "${duplicate.name}" already exists.`)
     }
 
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('categories')
-      .insert({
+      .insert(withBusinessId({
         name: category.name.trim(),
         description: category.description,
         active: category.active
-      })
+      }))
       .select()
       .single()
 
@@ -62,7 +105,7 @@ export const categoriesService = {
   },
 
   async update(id: string, category: Partial<Category>): Promise<Category> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('categories')
       .update({
         name: category.name?.trim(),
@@ -71,6 +114,7 @@ export const categoriesService = {
         updated_at: new Date().toISOString()
       })
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
       .select()
       .single()
 
@@ -93,10 +137,11 @@ export const categoriesService = {
 
     const targetName = existingCategory?.name || trimmedName
 
-    const { error: productsError } = await supabase
+    const { error: productsError } = await db
       .from('products')
       .update({ category: targetName, updated_at: new Date().toISOString() })
       .eq('category', category.name)
+      .eq('business_id', requireBusinessId())
 
     if (productsError) throw productsError
 
@@ -127,9 +172,9 @@ export const categoriesService = {
     ).filter(name => !existingNames.has(name))
 
     if (categoriesToCreate.length > 0) {
-      const { error } = await supabase
+      const { error } = await db
         .from('categories')
-        .insert(categoriesToCreate.map(name => ({ name, active: true })))
+        .insert(categoriesToCreate.map(name => withBusinessId({ name, active: true })))
 
       if (error) throw error
     }
@@ -141,12 +186,13 @@ export const categoriesService = {
 // Products Service
 export const productsService = {
   async getAll(): Promise<Product[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('products')
       .select(`
         *,
         product_batches (*)
       `)
+      .eq('business_id', requireBusinessId())
       .eq('active', true)
       .order('name')
 
@@ -185,9 +231,9 @@ export const productsService = {
   },
 
   async create(product: Omit<Product, 'id' | 'createdAt' | 'updatedAt'>): Promise<Product> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('products')
-      .insert({
+      .insert(withBusinessId({
         name: product.name,
         sku: product.sku,
         barcode: product.barcode,
@@ -204,7 +250,7 @@ export const productsService = {
         price_per_unit: product.pricePerUnit,
         unit: product.unit,
         track_inventory: product.trackInventory
-      })
+      }))
       .select()
       .single()
 
@@ -222,14 +268,14 @@ export const productsService = {
         supplier_info: batch.supplierInfo
       }))
 
-      await supabase.from('product_batches').insert(batchesData)
+      await db.from('product_batches').insert(batchesData.map(batch => withBusinessId(batch)))
     }
 
     return this.getById(data.id)
   },
 
   async update(id: string, product: Partial<Product>): Promise<Product> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('products')
       .update({
         name: product.name,
@@ -250,6 +296,7 @@ export const productsService = {
         track_inventory: product.trackInventory
       })
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
       .select()
       .single()
 
@@ -258,7 +305,7 @@ export const productsService = {
     // Update batches if provided
     if (product.batches) {
       // Delete existing batches
-      await supabase.from('product_batches').delete().eq('product_id', id)
+      await db.from('product_batches').delete().eq('product_id', id).eq('business_id', requireBusinessId())
       
       // Insert new batches
       if (product.batches.length > 0) {
@@ -272,7 +319,7 @@ export const productsService = {
           supplier_info: batch.supplierInfo
         }))
 
-        await supabase.from('product_batches').insert(batchesData)
+        await db.from('product_batches').insert(batchesData.map(batch => withBusinessId(batch)))
       }
     }
 
@@ -280,22 +327,24 @@ export const productsService = {
   },
 
   async delete(id: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('products')
       .delete()
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
 
     if (error) throw error
   },
 
   async getById(id: string): Promise<Product> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('products')
       .select(`
         *,
         product_batches (*)
       `)
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
       .single()
 
     if (error) throw error
@@ -336,9 +385,10 @@ export const productsService = {
 // Customers Service
 export const customersService = {
   async getAll(): Promise<Customer[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('customers')
       .select('*')
+      .eq('business_id', requireBusinessId())
       .order('name')
 
     if (error) throw error
@@ -359,9 +409,9 @@ export const customersService = {
   },
 
   async create(customer: Omit<Customer, 'id' | 'createdAt'>): Promise<Customer> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('customers')
-      .insert({
+      .insert(withBusinessId({
         name: customer.name,
         email: customer.email,
         phone: customer.phone,
@@ -371,7 +421,7 @@ export const customersService = {
         price_tier: customer.priceTier,
         total_purchases: customer.totalPurchases,
         last_purchase: customer.lastPurchase?.toISOString()
-      })
+      }))
       .select()
       .single()
 
@@ -406,10 +456,11 @@ export const customersService = {
     if (customer.totalPurchases !== undefined) updateData.total_purchases = customer.totalPurchases;
     if (customer.lastPurchase !== undefined) updateData.last_purchase = customer.lastPurchase?.toISOString();
 
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('customers')
       .update(updateData)
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
       .select()
       .single()
 
@@ -431,10 +482,11 @@ export const customersService = {
   },
 
   async delete(id: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('customers')
       .delete()
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
 
     if (error) throw error
   }
@@ -443,9 +495,10 @@ export const customersService = {
 // Sales Service
 export const salesService = {
   async getAll(): Promise<Sale[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('sales')
       .select('*')
+      .eq('business_id', requireBusinessId())
       .order('created_at', { ascending: false })
 
     if (error) throw error
@@ -473,9 +526,9 @@ export const salesService = {
   },
 
   async create(sale: Omit<Sale, 'id'>): Promise<Sale> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('sales')
-      .insert({
+      .insert(withBusinessId({
         invoice_number: sale.invoiceNumber,
         customer_id: sale.customerId,
         customer_name: sale.customerName,
@@ -492,7 +545,7 @@ export const salesService = {
         notes: sale.notes,
         applied_discounts: sale.appliedDiscounts,
         free_gifts: sale.freeGifts
-      })
+      }))
       .select()
       .single()
 
@@ -521,10 +574,11 @@ export const salesService = {
   },
 
   async delete(id: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('sales')
       .delete()
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
 
     if (error) throw error
   }
@@ -533,9 +587,10 @@ export const salesService = {
 // Discounts Service
 export const discountsService = {
   async getAll(): Promise<Discount[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('discounts')
       .select('*')
+      .eq('business_id', requireBusinessId())
       .order('name')
 
     if (error) throw error
@@ -559,9 +614,9 @@ export const discountsService = {
   },
 
   async create(discount: Omit<Discount, 'id' | 'createdAt'>): Promise<Discount> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('discounts')
-      .insert({
+      .insert(withBusinessId({
         name: discount.name,
         description: discount.description,
         type: discount.type,
@@ -574,7 +629,7 @@ export const discountsService = {
         valid_to: discount.validTo.toISOString(),
         valid_days: discount.validDays,
         active: discount.active
-      })
+      }))
       .select()
       .single()
 
@@ -599,7 +654,7 @@ export const discountsService = {
   },
 
   async update(id: string, discount: Partial<Discount>): Promise<Discount> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('discounts')
       .update({
         name: discount.name,
@@ -616,6 +671,7 @@ export const discountsService = {
         active: discount.active
       })
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
       .select()
       .single()
 
@@ -640,10 +696,11 @@ export const discountsService = {
   },
 
   async delete(id: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('discounts')
       .delete()
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
 
     if (error) throw error
   }
@@ -665,9 +722,10 @@ const mapDeal = (deal: any): Deal => ({
 // Deals Service
 export const dealsService = {
   async getAll(): Promise<Deal[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('deals')
       .select('*')
+      .eq('business_id', requireBusinessId())
       .order('name')
 
     if (error) throw error
@@ -676,9 +734,9 @@ export const dealsService = {
   },
 
   async create(deal: Omit<Deal, 'id' | 'createdAt' | 'updatedAt'>): Promise<Deal> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('deals')
-      .insert({
+      .insert(withBusinessId({
         name: deal.name,
         description: deal.description,
         price: deal.price,
@@ -686,7 +744,7 @@ export const dealsService = {
         valid_from: deal.validFrom.toISOString(),
         valid_to: deal.validTo.toISOString(),
         active: deal.active
-      })
+      }))
       .select()
       .single()
 
@@ -696,7 +754,7 @@ export const dealsService = {
   },
 
   async update(id: string, deal: Partial<Deal>): Promise<Deal> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('deals')
       .update({
         name: deal.name,
@@ -708,6 +766,7 @@ export const dealsService = {
         active: deal.active
       })
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
       .select()
       .single()
 
@@ -717,10 +776,11 @@ export const dealsService = {
   },
 
   async delete(id: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('deals')
       .delete()
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
 
     if (error) throw error
   }
@@ -745,7 +805,7 @@ const mapWasteRecord = (record: any): WasteRecord => ({
 
 export const wasteRecordsService = {
   async getAll(): Promise<WasteRecord[]> {
-    const { data, error } = await (supabase as any)
+    const { data, error } = await db
       .from('waste_records')
       .select(`
         *,
@@ -753,6 +813,7 @@ export const wasteRecordsService = {
         product_batches (batch_number),
         users (name)
       `)
+      .eq('business_id', requireBusinessId())
       .order('recorded_at', { ascending: false })
 
     if (error) throw error
@@ -761,9 +822,9 @@ export const wasteRecordsService = {
   },
 
   async create(record: Omit<WasteRecord, 'id' | 'createdAt' | 'updatedAt'>): Promise<WasteRecord> {
-    const { data, error } = await (supabase as any)
+    const { data, error } = await db
       .from('waste_records')
-      .insert({
+      .insert(withBusinessId({
         product_id: record.productId,
         product_name: record.productName,
         batch_id: record.batchId,
@@ -775,7 +836,7 @@ export const wasteRecordsService = {
         recorded_by: record.recordedBy,
         recorded_by_name: record.recordedByName,
         recorded_at: record.recordedAt.toISOString()
-      })
+      }))
       .select()
       .single()
 
@@ -785,7 +846,7 @@ export const wasteRecordsService = {
   },
 
   async update(id: string, record: Partial<WasteRecord>): Promise<WasteRecord> {
-    const { data, error } = await (supabase as any)
+    const { data, error } = await db
       .from('waste_records')
       .update({
         quantity: record.quantity,
@@ -795,6 +856,7 @@ export const wasteRecordsService = {
         updated_at: new Date().toISOString()
       })
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
       .select()
       .single()
 
@@ -804,10 +866,11 @@ export const wasteRecordsService = {
   },
 
   async delete(id: string): Promise<void> {
-    const { error } = await (supabase as any)
+    const { error } = await db
       .from('waste_records')
       .delete()
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
 
     if (error) throw error
   }
@@ -816,11 +879,31 @@ export const wasteRecordsService = {
 // Settings Service
 export const settingsService = {
   async get(): Promise<AppSettings> {
-    const { data, error } = await supabase
+    let { data, error } = await db
       .from('app_settings')
       .select('*')
+      .eq('business_id', requireBusinessId())
       .limit(1)
-      .single()
+      .maybeSingle()
+
+    if (!data && !error) {
+      const created = await db
+        .from('app_settings')
+        .insert(withBusinessId({
+          store_name: 'StockChef POS Store',
+          currency: 'PKR',
+          tax_rate: 0.0875,
+          interface_mode: 'touch',
+          theme: 'light',
+          invoice_prefix: 'INV',
+          invoice_counter: 1000
+        }))
+        .select()
+        .single()
+
+      data = created.data
+      error = created.error
+    }
 
     if (error) throw error
 
@@ -843,13 +926,18 @@ export const settingsService = {
 
   async update(settings: Partial<AppSettings>): Promise<AppSettings> {
     // First, get the existing settings record to get its ID
-    const { data: existingData, error: fetchError } = await supabase
+    const { data: existingData, error: fetchError } = await db
       .from('app_settings')
       .select('id')
+      .eq('business_id', requireBusinessId())
       .limit(1)
-      .single()
+      .maybeSingle()
 
     if (fetchError) throw fetchError
+    if (!existingData) {
+      await this.get()
+      return this.update(settings)
+    }
 
     const updateData: any = {};
     if (settings.storeName !== undefined) updateData.store_name = settings.storeName;
@@ -867,10 +955,11 @@ export const settingsService = {
     if (settings.invoiceCounter !== undefined) updateData.invoice_counter = settings.invoiceCounter;
 
     // Update the existing record by ID
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('app_settings')
       .update(updateData)
       .eq('id', existingData.id)
+      .eq('business_id', requireBusinessId())
       .select()
       .single()
 
@@ -897,30 +986,21 @@ export const settingsService = {
 // Users Service
 export const usersService = {
   async getAll(): Promise<User[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('users')
       .select('*')
+      .eq('business_id', requireBusinessId())
       .order('name')
 
     if (error) throw error
 
-    return data.map(user => ({
-      id: user.id,
-      username: user.username,
-      name: user.name,
-      email: user.email,
-      role: user.role as any,
-      permissions: user.permissions || [],
-      active: user.active ?? true,
-      lastLogin: user.last_login ? new Date(user.last_login) : undefined,
-      avatar: user.avatar || undefined
-    }))
+    return data.map(mapUser)
   },
 
   async create(user: Omit<User, 'id'>): Promise<User> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('users')
-      .insert({
+      .insert(withBusinessId({
         username: user.username,
         name: user.name,
         email: user.email,
@@ -928,27 +1008,17 @@ export const usersService = {
         permissions: user.permissions,
         active: user.active,
         avatar: user.avatar
-      })
+      }))
       .select()
       .single()
 
     if (error) throw error
 
-    return {
-      id: data.id,
-      username: data.username,
-      name: data.name,
-      email: data.email,
-      role: data.role as any,
-      permissions: data.permissions || [],
-      active: data.active ?? true,
-      lastLogin: data.last_login ? new Date(data.last_login) : undefined,
-      avatar: data.avatar || undefined
-    }
+    return mapUser(data)
   },
 
   async update(id: string, user: Partial<User>): Promise<User> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('users')
       .update({
         username: user.username,
@@ -961,29 +1031,21 @@ export const usersService = {
         last_login: user.lastLogin?.toISOString()
       })
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
       .select()
       .single()
 
     if (error) throw error
 
-    return {
-      id: data.id,
-      username: data.username,
-      name: data.name,
-      email: data.email,
-      role: data.role as any,
-      permissions: data.permissions || [],
-      active: data.active ?? true,
-      lastLogin: data.last_login ? new Date(data.last_login) : undefined,
-      avatar: data.avatar || undefined
-    }
+    return mapUser(data)
   },
 
   async delete(id: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('users')
       .delete()
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
 
     if (error) throw error
   }
@@ -992,13 +1054,14 @@ export const usersService = {
 // Sales Tabs Service
 export const salesTabsService = {
   async getByUserId(userId: string): Promise<SalesTab[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('sales_tabs')
       .select(`
         *,
         selected_customer:customers(*)
       `)
       .eq('user_id', userId)
+      .eq('business_id', requireBusinessId())
       .order('created_at')
 
     if (error) throw error
@@ -1025,14 +1088,14 @@ export const salesTabsService = {
   },
 
   async create(userId: string, tab: Omit<SalesTab, 'id' | 'createdAt'>): Promise<SalesTab> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('sales_tabs')
-      .insert({
+      .insert(withBusinessId({
         user_id: userId,
         name: tab.name,
         cart: tab.cart,
         selected_customer_id: tab.selectedCustomer?.id
-      })
+      }))
       .select()
       .single()
 
@@ -1048,7 +1111,7 @@ export const salesTabsService = {
   },
 
   async update(id: string, tab: Partial<SalesTab>): Promise<SalesTab> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('sales_tabs')
       .update({
         name: tab.name,
@@ -1056,6 +1119,7 @@ export const salesTabsService = {
         selected_customer_id: tab.selectedCustomer?.id
       })
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
       .select()
       .single()
 
@@ -1071,10 +1135,11 @@ export const salesTabsService = {
   },
 
   async delete(id: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('sales_tabs')
       .delete()
       .eq('id', id)
+      .eq('business_id', requireBusinessId())
 
     if (error) throw error
   }
