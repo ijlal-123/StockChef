@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppProvider, useApp } from './context/SupabaseAppContext';
 import { LoginPage } from './components/auth/LoginPage';
+import { LandingPage } from './components/landing/LandingPage';
 import { Header } from './components/layout/Header';
 import { DashboardManager } from './components/dashboard/DashboardManager';
 import { POSTerminal } from './components/pos/POSTerminal';
@@ -19,6 +20,7 @@ function AppContent() {
   const { state } = useApp();
   const [currentView, setCurrentView] = useState('pos');
   const [defaultViewUserId, setDefaultViewUserId] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<'landing' | 'signin' | 'signup'>('landing');
   const canAccessInventoryAndCustomers = (role?: string) => (
     role === 'admin' || role === 'manager' || role === 'cashier'
   );
@@ -67,7 +69,21 @@ function AppContent() {
 
   // Show login page if no user is authenticated
   if (!user || !state.currentUser) {
-    return <LoginPage />;
+    if (authMode === 'landing') {
+      return (
+        <LandingPage
+          onSignIn={() => setAuthMode('signin')}
+          onSignUp={() => setAuthMode('signup')}
+        />
+      );
+    }
+
+    return (
+      <LoginPage
+        initialMode={authMode === 'signup' ? 'signup' : 'signin'}
+        onBack={() => setAuthMode('landing')}
+      />
+    );
   }
 
   const renderCurrentView = () => {

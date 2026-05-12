@@ -1,11 +1,16 @@
-import React, { useState } from 'react';
-import { Lock, User, Mail, Eye, EyeOff, ShoppingCart } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, Lock, User, Mail, Eye, EyeOff, ShoppingCart } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { swalConfig } from '../../lib/sweetAlert';
 
-export function LoginPage() {
+type LoginPageProps = {
+  initialMode?: 'signin' | 'signup';
+  onBack?: () => void;
+};
+
+export function LoginPage({ initialMode = 'signin', onBack }: LoginPageProps) {
   const { signIn, signUp, loading } = useAuth();
-  const [isSignUp, setIsSignUp] = useState(false);
+  const [isSignUp, setIsSignUp] = useState(initialMode === 'signup');
   const [showPassword, setShowPassword] = useState(false);
   const [credentials, setCredentials] = useState({
     email: '',
@@ -13,6 +18,10 @@ export function LoginPage() {
     name: '',
     username: ''
   });
+
+  const resetForm = () => {
+    setCredentials({ email: '', password: '', name: '', username: '' });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,9 +43,10 @@ export function LoginPage() {
     }
   };
 
-  const resetForm = () => {
+  useEffect(() => {
+    setIsSignUp(initialMode === 'signup');
     setCredentials({ email: '', password: '', name: '', username: '' });
-  };
+  }, [initialMode]);
 
   const toggleMode = () => {
     setIsSignUp(!isSignUp);
@@ -46,6 +56,17 @@ export function LoginPage() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 flex items-center justify-center p-4">
       <div className="w-full max-w-md animate-fade-in">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="mb-6 inline-flex items-center gap-2 rounded-full bg-white/80 px-4 py-2 text-sm font-semibold text-gray-700 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to StockChef
+          </button>
+        )}
+
         <div className="text-center mb-6">
           <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-blue-600 to-indigo-600 rounded-2xl mb-4 shadow-lg">
             <ShoppingCart className="h-8 w-8 text-white" />
