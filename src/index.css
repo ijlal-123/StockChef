@@ -183,7 +183,8 @@ html[data-theme='dark'] .text-yellow-800 {
 
 html[data-theme='dark'] .text-red-600,
 html[data-theme='dark'] .text-red-700,
-html[data-theme='dark'] .text-red-800 {
+html[data-theme='dark'] .text-red-800,
+html[data-theme='dark'] .text-red-900 {
   color: #f07a67 !important;
 }
 
